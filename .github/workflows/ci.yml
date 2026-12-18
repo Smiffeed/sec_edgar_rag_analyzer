@@ -3,9 +3,9 @@ name: SEC Edgar CI Pipeline
 # When Should this pipeline run?
 on:
   push:
-    branches: [ "master" ]
+    branches: [ "main" ]
   pull_request:
-    branches: ["master" ]
+    branches: ["main" ]
 
 # What computer should run this, and what should it do?
 jobs:
