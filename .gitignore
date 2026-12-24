@@ -28,3 +28,6 @@ logs/
 airflow/logs/
 airflow/data/
 telemetry.db
+
+# Claude Code agent worktrees
+.claude/worktrees/
