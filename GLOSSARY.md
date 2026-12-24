@@ -5,7 +5,7 @@ Tracks how companies' SEC filings change from one period to the next, so analyst
 ## Filings
 
 **Filing**:
-One 10-K or 10-Q submitted to the SEC by a company, identified by its accession number.
+One original 10-K or 10-Q submitted to the SEC by a company, identified by its accession number. Amendments and transition reports are not Filings.
 _Avoid_: Document, report, submission
 
 **Section**:
@@ -13,7 +13,7 @@ A numbered Item within a Filing, such as Item 1A Risk Factors or Item 7 MD&A.
 _Avoid_: Chunk, part, paragraph
 
 **Predecessor**:
-The previous Filing of the same form type from the same company.
+The Filing of the same form type from the same company covering the same fiscal period one year earlier (a Q2 10-Q's Predecessor is the prior year's Q2 10-Q).
 _Avoid_: Prior filing, last year's filing
 
 ## Change
@@ -23,8 +23,12 @@ The comparison of a Section against the same Section in its Predecessor.
 _Avoid_: Diff, delta
 
 **Change Score**:
-A 0-1 measure of how much a Section Change differs from no change at all.
+A 0-1 measure of how much a Section's text differs from the same Section in its Predecessor, based on text alone.
 _Avoid_: Similarity, distance
+
+**Not comparable**:
+A Section Change that gets no Change Score: the Section is new or dropped, the Filing has no Predecessor, or the Section only points to another document.
+_Avoid_: N/A, skipped
 
 **Change Alert**:
 A Section Change whose Change Score crosses the alert threshold, carrying a summary and category of what changed.
