@@ -1,0 +1,12 @@
+# Project Wiki Log (`sec_edgar_rag_analyzer`)
+
+> Append-only changelog. Prefix format: `## [YYYY-MM-DD] <init|ingest|query|lint> | <Title>`
+
+## [2026-12-23] init | Lightweight Project Wiki initialized
+- Created `wiki/index.md`, `wiki/log.md`, `wiki/pages/`, and added the `## Project Wiki` section to `CLAUDE.md` (with `AGENTS.md` pointing to `@CLAUDE.md`).
+
+## [2026-12-24] ingest | Change Score definition
+- Added `wiki/pages/change-score-definition.md` pointing to ADR 0001 and the resolved wayfinder ticket.
+
+## [2026-12-24] ingest | Storage architecture
+- Added `wiki/pages/storage-architecture.md` pointing to ADR 0002 and the resolved wayfinder ticket.

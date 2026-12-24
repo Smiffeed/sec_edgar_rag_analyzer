@@ -1,0 +1,9 @@
+# Project Wiki Index (`sec_edgar_rag_analyzer`)
+
+> Lightweight index of project-specific knowledge in `wiki/pages/`.
+> Entry format: `- [[Page Name]] — one-line summary (updated YYYY-MM-DD)`
+
+## Pages (`wiki/pages/`)
+<!-- Add concise notes on architecture context, experiments, RAG evaluations, dead ends, and repo quirks. -->
+- [[change-score-definition]] — where the Change Score decision lives and its non-obvious points (updated 2026-12-24)
+- [[storage-architecture]] — Postgres + pgvector + dbt, schema ownership, and why alerts are limited to the Enrichment Scope (updated 2026-12-24)

@@ -31,7 +31,7 @@ A Section Change that gets no Change Score: the Section is new or dropped, the F
 _Avoid_: N/A, skipped
 
 **Change Alert**:
-A Section Change whose Change Score crosses the alert threshold, carrying a summary and category of what changed.
+A Section Change, for a Filing in the Enrichment Scope, that has a high enough Change Score and enough added or modified text; it carries a summary and one to three categories of what changed.
 _Avoid_: Notification, flag
 
 ## Coverage
@@ -39,6 +39,10 @@ _Avoid_: Notification, flag
 **Universe**:
 The set of companies whose Filings have been ingested; any SEC filer and any year can be added on demand.
 _Avoid_: Dataset, index
+
+**Enrichment Scope**:
+The part of the Universe that can raise Change Alerts: Watchlist companies plus a fixed development set, from a chosen start year. Filings outside it still get Change Scores.
+_Avoid_: Alert tier, coverage
 
 **Watchlist**:
 The companies an analyst chooses to receive Change Alerts for.
