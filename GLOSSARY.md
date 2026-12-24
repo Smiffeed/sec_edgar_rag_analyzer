@@ -30,6 +30,10 @@ _Avoid_: Similarity, distance
 A Section Change that gets no Change Score: the Section is new or dropped, the Filing has no Predecessor, or the Section only points to another document.
 _Avoid_: N/A, skipped
 
+**Noteworthy**:
+A Section Change that an analyst would want to be told about. A Change Alert is the system's guess that a Section Change is Noteworthy.
+_Avoid_: Material, significant, important
+
 **Change Alert**:
 A Section Change, for a Filing in the Enrichment Scope, that has a high enough Change Score and enough added or modified text; it carries a summary and one to three categories of what changed.
 _Avoid_: Notification, flag

@@ -10,3 +10,6 @@
 
 ## [2026-12-24] ingest | Storage architecture
 - Added `wiki/pages/storage-architecture.md` pointing to ADR 0002 and the resolved wayfinder ticket.
+
+## [2026-12-24] ingest | Evaluation design
+- Added `wiki/pages/evaluation-design.md` pointing to the resolved wayfinder ticket.
