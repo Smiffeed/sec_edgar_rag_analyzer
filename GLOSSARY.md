@@ -5,7 +5,7 @@ Tracks how companies' SEC filings change from one period to the next, so analyst
 ## Filings
 
 **Filing**:
-One original 10-K or 10-Q submitted to the SEC by a company, identified by its accession number. Amendments and transition reports are not Filings.
+One original 10-K or 10-Q submitted to the SEC by a company, identified by its accession number. A 10-K405 (an annual report variant used until 2002) counts as a 10-K. Amendments and transition reports are not Filings.
 _Avoid_: Document, report, submission
 
 **Section**:

@@ -13,3 +13,9 @@
 
 ## [2026-12-24] ingest | Evaluation design
 - Added `wiki/pages/evaluation-design.md` pointing to the resolved wayfinder ticket.
+
+## [2026-12-25] ingest | Change monitor screens
+- Added `wiki/pages/change-monitor-screens.md` pointing to the resolved wayfinder ticket and prototype branch.
+
+## [2026-12-28] ingest | Ingestion and backfill
+- Added `wiki/pages/ingestion-and-backfill.md` pointing to the resolved wayfinder ticket.
