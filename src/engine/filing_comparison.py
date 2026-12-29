@@ -4,6 +4,8 @@ Text logic only. dbt pairs the Predecessor and decides Not comparable (ADR 0002)
 
 Section id: a tuple `(form, [part,] item)`, e.g. ("10-K", "1A") or ("10-Q", "II", "1A");
 a 10-K405 id is folded to form "10-K" so it matches the same Section of a 10-K.
+Results carry the folded id, so raw Sections must be stored with the folded id for the
+scores to join back in dbt.
 """
 
 import math
@@ -45,7 +47,13 @@ def _form(form: str) -> str:
 
 
 def _by_section_id(filing: Filing) -> dict[SectionId, str]:
-    return {(_form(i[0]), *i[1:]): text for i, text in filing.sections.items()}
+    folded: dict[SectionId, str] = {}
+    for section_id, text in filing.sections.items():
+        key = (_form(section_id[0]), *section_id[1:])
+        if key in folded:
+            raise ValueError(f"Filing {filing.accession_number!r} holds two Sections that fold to {key}")
+        folded[key] = text
+    return folded
 
 
 def change_score(text: str, predecessor_text: str) -> float:
@@ -55,7 +63,8 @@ def change_score(text: str, predecessor_text: str) -> float:
     if not a or not b:
         return 0.0 if not a and not b else 1.0
     dot = sum(n * b[term] for term, n in a.items())
-    cosine = dot / (math.sqrt(sum(n * n for n in a.values())) * math.sqrt(sum(n * n for n in b.values())))
+    # One sqrt of an integer product: identical texts give exactly dot / sqrt(dot**2) = 1.0.
+    cosine = dot / math.sqrt(sum(n * n for n in a.values()) * sum(n * n for n in b.values()))
     return min(1.0, max(0.0, 1.0 - cosine))
 
 

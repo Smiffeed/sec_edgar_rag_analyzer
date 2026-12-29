@@ -17,8 +17,8 @@ def scores(current, predecessor):
 
 
 def test_identical_text_scores_zero():
-    f = k("c", {K: "Risks may rise."})
-    assert scores(f, k("p", {K: "Risks may rise."}))[K] == pytest.approx(0)
+    for text in ("Risks may rise.", "a b"):
+        assert scores(k("c", {K: text}), k("p", {K: text}))[K] == 0
 
 
 def test_no_shared_terms_scores_one():
@@ -37,7 +37,7 @@ def test_raw_term_counts_are_used():
 
 
 def test_case_is_ignored_and_stop_words_are_kept():
-    assert scores(k("c", {K: "The RISK"}), k("p", {K: "the risk"}))[K] == pytest.approx(0)
+    assert scores(k("c", {K: "The RISK"}), k("p", {K: "the risk"}))[K] == 0
     assert scores(k("c", {K: "the risk"}), k("p", {K: "risk"}))[K] > 0
 
 
@@ -112,3 +112,21 @@ def test_deterministic_order_whatever_the_input_order():
     b = {s: "t" for s in reversed(ids)}
     assert compare_filings(k("c", a), k("p", a)) == compare_filings(k("c", b), k("p", b))
     assert [r.section_id for r in compare_filings(k("c", b), k("p", b))] == sorted(ids)
+
+
+def test_punctuation_and_spacing_variants_do_not_change_the_score():
+    plain = k("p", {K: "the company's year-end revenue was 2024 dollars"})
+    fancy = k("c", {K: "the company\u2019s year\u2011end\u00a0revenue was 2024 dollars"})
+    assert scores(fancy, plain)[K] == 0
+
+
+def test_word_forms_are_not_stemmed():
+    assert scores(k("c", {K: "risk"}), k("p", {K: "risks"}))[K] > 0
+
+
+def test_two_ids_folding_to_the_same_section_raise():
+    both = k("c", {("10-K405", "1A"): "a", ("10-K", "1A"): "b"})
+    with pytest.raises(ValueError, match="1A"):
+        compare_filings(both, k("p", {K: "a"}))
+    with pytest.raises(ValueError, match="1A"):
+        compare_filings(k("c", {K: "a"}), both)
