@@ -5,7 +5,7 @@
 
 ## Pages (`wiki/pages/`)
 <!-- Add concise notes on architecture context, experiments, RAG evaluations, dead ends, and repo quirks. -->
-- [[change-score-definition]] — where the Change Score decision lives and its non-obvious points (updated 2026-12-24)
+- [[change-score-definition]] — where the Change Score decision lives, its non-obvious points and the Filing comparison entry point (updated 2026-12-30)
 - [[storage-architecture]] — Postgres + pgvector + dbt, schema ownership, and why alerts are limited to the Enrichment Scope (updated 2026-12-24)
 - [[evaluation-design]] — LLM-made labels, planted changes, 60/60 split, thresholds and what gates CI (updated 2026-12-24)
 - [[change-monitor-screens]] — Watchlist grid as home, side-by-side detail page, what was dropped (updated 2026-12-25)
