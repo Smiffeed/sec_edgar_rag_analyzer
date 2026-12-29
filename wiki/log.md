@@ -19,3 +19,6 @@
 
 ## [2026-12-28] ingest | Ingestion and backfill
 - Added `wiki/pages/ingestion-and-backfill.md` pointing to the resolved wayfinder ticket.
+
+## [2026-12-28] ingest | Data quality gates
+- Added `wiki/pages/data-quality-gates.md` pointing to the resolved wayfinder ticket.

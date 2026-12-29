@@ -27,7 +27,7 @@ A 0-1 measure of how much a Section's text differs from the same Section in its 
 _Avoid_: Similarity, distance
 
 **Not comparable**:
-A Section Change that gets no Change Score: the Section is new or dropped, the Filing has no Predecessor, or the Section only points to another document.
+A Section Change that gets no Change Score: the Section is new or dropped, the Filing has no Predecessor, the Section only points to another document, or the Section or its Predecessor Section failed a data quality check.
 _Avoid_: N/A, skipped
 
 **Noteworthy**:

@@ -10,3 +10,4 @@
 - [[evaluation-design]] — LLM-made labels, planted changes, 60/60 split, thresholds and what gates CI (updated 2026-12-24)
 - [[change-monitor-screens]] — Watchlist grid as home, side-by-side detail page, what was dropped (updated 2026-12-25)
 - [[ingestion-and-backfill]] — company and processing DAGs, SEC throttling, disk cap and backfill stages (updated 2026-12-28)
+- [[data-quality-gates]] — Python flags, dbt decides; failed Sections become Not comparable; what blocks a run (updated 2026-12-28)
