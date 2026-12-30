@@ -35,7 +35,7 @@ A Section Change that an analyst would want to be told about. A Change Alert is 
 _Avoid_: Material, significant, important
 
 **Change Alert**:
-A Section Change, for a Filing in the Enrichment Scope, that has a high enough Change Score and enough added or modified text; it carries a summary and one to three categories of what changed.
+A Section Change, for a Filing in the Enrichment Scope, that has a high enough Change Score and enough changed text (added, removed or reworded); it carries a summary and one to three categories of what changed.
 _Avoid_: Notification, flag
 
 ## Coverage
