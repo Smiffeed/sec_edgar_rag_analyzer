@@ -51,8 +51,65 @@ jobs:
         run: |
           uv run pytest tests
 
+  integration:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/test
+      REQUIRE_TEST_DATABASE: "1" # a skipped integration test fails the job
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/test
+      SEC_DB_HOST: localhost
+      SEC_DB_PORT: "5432"
+      SEC_DB_USER: postgres
+      SEC_DB_PASSWORD: postgres
+      SEC_DB_NAME: test
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v2
+        with:
+          version: "latest"
+          enable-cache: true
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Only the groups this job needs, not Airflow and the rest
+      - name: Install dependencies
+        run: uv sync --locked --only-group integration --only-group dbt
+
+      - name: Run integration tests
+        run: uv run --no-sync pytest tests/integration
+
+      # The integration tests drop the schemas when they start, so create `raw` again for dbt
+      - name: Create raw schema
+        run: uv run --no-sync python -m src.storage
+
+      - name: Run dbt build
+        run: uv run --no-sync dbt build --project-dir dbt --profiles-dir dbt
+
   publish-docker:
-    needs: build-and-test # Wait for the tests to pass first
+    needs: [build-and-test, integration] # Wait for the tests to pass first
     if: github.event_name == 'push' # Pull requests do not publish the image
     runs-on: ubuntu-latest
 

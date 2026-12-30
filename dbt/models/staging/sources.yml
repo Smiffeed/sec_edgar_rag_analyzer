@@ -1,0 +1,10 @@
+version: 2
+
+sources:
+  - name: raw
+    schema: raw
+    tables:
+      - name: filings
+      - name: sections
+      - name: change_scores
+      - name: passages

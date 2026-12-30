@@ -1,0 +1,14 @@
+# Connection comes from the SEC_DB_* variables of .env.example (local defaults match docker compose).
+# `schema: staging` is the schema of the staging models, with no `+schema` prefixing on top of it.
+sec_edgar:
+  target: dev
+  outputs:
+    dev:
+      type: postgres
+      host: "{{ env_var('SEC_DB_HOST', 'localhost') }}"
+      port: "{{ env_var('SEC_DB_PORT', '5433') | as_number }}"
+      user: "{{ env_var('SEC_DB_USER', 'sec') }}"
+      password: "{{ env_var('SEC_DB_PASSWORD', 'sec') }}"
+      dbname: "{{ env_var('SEC_DB_NAME', 'sec') }}"
+      schema: staging
+      threads: 4

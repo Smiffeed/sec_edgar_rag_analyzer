@@ -1,0 +1,13 @@
+name: sec_edgar
+version: "0.1.0"
+config-version: 2
+profile: sec_edgar
+
+flags:
+  send_anonymous_usage_stats: false
+
+# dbt writes only `staging` (and later `marts`); `raw` belongs to Python (ADR 0002).
+models:
+  sec_edgar:
+    staging:
+      +materialized: view

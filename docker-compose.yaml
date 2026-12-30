@@ -66,6 +66,25 @@ services:
       start_period: 5s
     restart: "no"
 
+  # The `sec` database (ADR 0002): raw (Python), staging and marts (dbt), app (Streamlit).
+  # Separate from Airflow's metadata database above; Python and dbt connect from the host.
+  sec-db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${SEC_DB_USER:-sec}
+      POSTGRES_PASSWORD: ${SEC_DB_PASSWORD:-sec}
+      POSTGRES_DB: ${SEC_DB_NAME:-sec}
+    ports:
+      - "127.0.0.1:${SEC_DB_PORT:-5433}:5432"
+    volumes:
+      - sec-db-volume:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      retries: 5
+      start_period: 5s
+    restart: "no"
+
   redis:
     # Redis is limited to 7.2-bookworm due to licencing change
     # https://redis.io/blog/redis-adopts-dual-source-available-licensing/
@@ -234,4 +253,5 @@ services:
 
 volumes:
   postgres-db-volume:
+  sec-db-volume:
   chroma-db-volume:

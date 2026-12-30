@@ -1,0 +1,10 @@
+version: 2
+
+models:
+  - name: stg_filings
+    description: One row per Filing, straight from raw.filings.
+    columns:
+      - name: accession_number
+        data_tests:
+          - not_null
+          - unique

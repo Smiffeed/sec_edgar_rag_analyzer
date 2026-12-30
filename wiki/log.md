@@ -31,3 +31,6 @@
 
 ## [2026-12-30] ingest | Passage alignment
 - Added `wiki/pages/passage-alignment.md`: entry point, pairing rules, splitting limits, timing.
+
+## [2026-12-30] ingest | Postgres and dbt foundation
+- Added `wiki/pages/postgres-dbt-foundation.md` (issue #23): sec-db service, raw tables and writer, stg_filings, CI integration job.
