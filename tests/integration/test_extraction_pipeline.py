@@ -1,6 +1,5 @@
 """Stored Filings -> src.extraction -> raw.sections -> dbt -> compare_filings -> raw.change_scores (issue #33)."""
 
-import json
 import shutil
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -78,8 +77,8 @@ def test_two_stored_filings_reach_a_change_score(conn, database_url, tmp_path, n
     assert run(conn, database_url, tmp_path) == 0
     assert conn.execute("SELECT DISTINCT code_version FROM raw.sections").fetchall() == [(CODE_VERSION,)]
 
-    # one Filing of two may fail its quality check here (50%): only the reasons are looked at, not the stop at 20%
-    run_dbt_build(conn, "--vars", json.dumps({"error_failed_filings_percent": 100}))
+    # one Filing of two may fail its quality check here (50%): fewer than 5 Filings failed, so the build goes on
+    run_dbt_build(conn)
     paired = {
         section_id: reason for section_id, reason in conn.execute(
             "SELECT section_id, not_comparable_reason FROM staging.stg_section_changes WHERE accession_number = %s "
@@ -130,7 +129,7 @@ def test_a_damaged_and_a_missing_file_are_reported_and_do_not_stop_the_good_ones
     assert flags["0000000001-22-000002"] == ["extraction_failed"]
     assert flags["0000000001-21-000001"] == flags[NEW] == []  # extracted: not marked
     conn.commit()
-    run_dbt_build(conn, "--vars", json.dumps({"error_failed_filings_percent": 100}))  # 2 of 4 failed here: only the status matters
+    run_dbt_build(conn)  # 2 of 4 failed here: under 5 Filings, so only the status matters
     statuses = dict(conn.execute("SELECT accession_number, status FROM staging.stg_filing_quality").fetchall())
     assert statuses["0000000001-22-000001"] == "failed"  # dbt tells a failed Filing from one not extracted yet
     assert statuses["0000000001-21-000001"] == statuses[NEW] == "passed"

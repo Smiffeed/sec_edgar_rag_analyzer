@@ -1,7 +1,7 @@
 """Quality checks (issue #34): flags in `raw` -> dbt -> failed Sections and Filings, Not comparable reasons, warnings, the stop.
 
-Two dbt runs on one dataset (limits as committed), then the share of failed Filings at exactly 5%, exactly 20% and above
-(a build, a test, a build).
+Two dbt runs on one dataset (limits as committed), then the share of failed Filings at exactly 5%, exactly 20%, 4 failed above
+20% (warns) and exactly 5 failed above 20% (stops): a build, two tests, a build.
 """
 
 import re
@@ -184,7 +184,7 @@ def test_each_warning_warns_without_stopping_the_build(built):
 
 
 # --- the share of failed Filings ---------------------------------------------------------------------------------------------
-def test_the_share_of_failed_filings_warns_above_5_and_stops_the_build_above_20(database_url):
+def test_the_share_of_failed_filings_warns_above_5_and_stops_the_build_above_20_with_at_least_5_failed(database_url):
     with connect_test_database(database_url) as conn:
         raw.upsert_filings(conn, [filing(f"s{n}", 200 + n, "10-K", 2022, "FY") for n in range(20)])
         raw.upsert_sections(conn, [s for n in range(20) for s in good(f"s{n}")])
@@ -199,11 +199,16 @@ def test_the_share_of_failed_filings_warns_above_5_and_stops_the_build_above_20(
         out = run_dbt_build(conn)
         assert "PASS failed_filing_share" in out
 
-        fail(4)  # exactly 20%: warns, the build goes on
+        fail(4)  # exactly 20%, 4 failed: warns, the build goes on
         result = run_dbt(conn, "test", "--select", "failed_filing_share")
         assert result.returncode == 0 and re.search(r"WARN \S+ failed_filing_share", result.stdout), result.stdout[-2000:]
 
-        fail(5)  # 25%
+        conn.execute("DELETE FROM raw.filings WHERE accession_number = ANY(%s)", ([f"s{n}" for n in range(10, 20)],))
+        conn.commit()  # the models are views: 4 of 10 = 40%, above 20% but exactly 4 failed, fewer than 5: warns, never stops
+        result = run_dbt(conn, "test", "--select", "failed_filing_share")
+        assert result.returncode == 0 and re.search(r"WARN \S+ failed_filing_share", result.stdout), result.stdout[-2000:]
+
+        fail(5)  # 5 of 10 = 50%: exactly 5 failed and above 20%
         result = run_dbt(conn, "build")
         assert result.returncode != 0
         assert re.search(r"FAIL \d+ failed_filing_share", result.stdout), result.stdout[-2500:]
