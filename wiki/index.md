@@ -5,8 +5,8 @@
 
 ## Pages (`wiki/pages/`)
 <!-- Add concise notes on architecture context, experiments, RAG evaluations, dead ends, and repo quirks. -->
-- [[change-score-definition]] — where the Change Score decision lives, its non-obvious points and the Filing comparison entry point (updated 2026-12-30)
-- [[storage-architecture]] — Postgres + pgvector + dbt, schema ownership, and why alerts are limited to the Enrichment Scope (updated 2026-12-24)
+- [[change-score-definition]] — ADR pointer, facts the ADR lacks, and the Filing comparison entry point (updated 2026-12-30)
+- [[storage-architecture]] — ADR pointer and the $22 backfill cost estimate behind the Enrichment Scope (updated 2026-12-30)
 - [[evaluation-design]] — LLM-made labels, planted changes, 60/60 split, thresholds and what gates CI (updated 2026-12-24)
 - [[change-monitor-screens]] — Watchlist grid as home, side-by-side detail page, what was dropped (updated 2026-12-25)
 - [[ingestion-and-backfill]] — company and processing DAGs, SEC throttling, disk cap and backfill stages (updated 2026-12-28)

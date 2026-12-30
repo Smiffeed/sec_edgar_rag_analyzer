@@ -25,3 +25,6 @@
 
 ## [2026-12-30] ingest | Filing comparison entry point
 - Updated `wiki/pages/change-score-definition.md`: entry point, Python/dbt split under ADR 0002, text cleanup rule.
+
+## [2026-12-30] lint | Wiki pruned
+- Removed text repeated from ADRs and the `filing_comparison.py` docstring in `change-score-definition.md` and `storage-architecture.md`.
