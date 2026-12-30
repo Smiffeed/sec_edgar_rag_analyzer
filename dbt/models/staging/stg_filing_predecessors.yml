@@ -1,0 +1,12 @@
+version: 2
+
+models:
+  - name: stg_filing_predecessors
+    description: >
+      One row per Filing that can be compared, with its Predecessor (same CIK, same form after mapping,
+      same fiscal period, fiscal year minus 1). The Predecessor is null when there is none.
+    columns:
+      - name: accession_number
+        data_tests:
+          - not_null
+          - unique

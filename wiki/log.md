@@ -37,3 +37,6 @@
 
 ## [2026-12-30] ingest | Alert annotation
 - Added `wiki/pages/alert-annotation.md` (issue #14): entry point, prompt rules, validation, rejections.
+
+## [2026-12-30] ingest | Predecessor pairing
+- Added `wiki/pages/predecessor-pairing.md` (issue #11): staging models, fiscal period convention, duplicate rule, reason order, scored-set seed.

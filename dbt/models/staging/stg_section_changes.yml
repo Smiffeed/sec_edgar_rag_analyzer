@@ -1,0 +1,22 @@
+version: 2
+
+models:
+  - name: stg_section_changes
+    description: >
+      One row per Section Change of a Filing that can be compared, scored Sections only. A row with a null
+      not_comparable_reason can be scored. A dropped Section has a row under the current Filing.
+    data_tests:
+      - unique:
+          column_name: "accession_number || '/' || section_id"
+    columns:
+      - name: accession_number
+        data_tests:
+          - not_null
+      - name: section_id
+        data_tests:
+          - not_null
+      - name: not_comparable_reason
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['no Predecessor', 'new Section', 'dropped Section', 'pointer Section']

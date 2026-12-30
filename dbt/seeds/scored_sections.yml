@@ -1,0 +1,12 @@
+version: 2
+
+seeds:
+  - name: scored_sections
+    description: >
+      The Sections that get a Change Score, as stored in raw.sections. Mirrors SCORED_SECTIONS in
+      src/engine/filing_comparison.py; a unit test fails when the two differ.
+    columns:
+      - name: section_id
+        data_tests:
+          - not_null
+          - unique

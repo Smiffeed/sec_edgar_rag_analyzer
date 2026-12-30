@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS raw.filings (
     cik              bigint      NOT NULL,
     form             text        NOT NULL,  -- as filed, e.g. 10-K405
     fiscal_year      integer,
-    fiscal_period    text,
+    fiscal_period    text,  -- FY, Q1, Q2 or Q3; null when unknown (dbt warns on any other value)
     filing_date      date        NOT NULL,
     raw_file_path    text        NOT NULL,
     file_hash        text        NOT NULL,
