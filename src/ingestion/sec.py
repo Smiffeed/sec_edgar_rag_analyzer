@@ -106,12 +106,14 @@ class SecClient:
         for attempt in range(len(RETRY_WAITS) + 1):
             self._throttle()
             try:
-                status, headers, body = self.fetch(url, {"User-Agent": self.user_agent}, TIMEOUT)
+                status, headers, body = self.fetch(url, {"User-Agent": self.user_agent, "Accept-Encoding": "identity"}, TIMEOUT)
                 headers = {k.lower(): v for k, v in headers.items()}
                 reason = f"HTTP {status}"
             except OSError as error:
                 status, headers, body, reason = None, {}, b"", type(error).__name__
             if status == 200:
+                if headers.get("content-encoding", "identity").strip().lower() != "identity":
+                    raise SecError(f"Content-Encoding {headers['content-encoding']!r} for {url}: only uncompressed bodies are stored")
                 return body
             if status == 403:
                 raise SecForbidden(f"SEC answered 403 for {url}: the contact in COMPANY and EMAIL is probably missing or refused")

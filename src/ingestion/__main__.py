@@ -34,11 +34,16 @@ def main(argv: Sequence[str] | None = None, env: Mapping[str, str] = os.environ,
 
         with psycopg.connect(env["DATABASE_URL"]) as conn:
             raw.apply_schema(conn)  # adds raw.filings.accepted_at to an older table
-            known = {r[0] for r in conn.execute("SELECT accession_number FROM raw.filings WHERE cik = %s", (args.cik,))}
+            known = {
+                number: (year, period) for number, year, period in conn.execute(
+                    "SELECT accession_number, fiscal_year, fiscal_period FROM raw.filings WHERE cik = %s", (args.cik,)
+                )
+            }
             conn.commit()  # no open transaction, so each upsert below commits by itself
             result = run_company(
                 args.cik, args.start_year, args.end_year, client=client, settings=settings,
                 known=known, save_row=lambda row: raw.upsert_filings(conn, [row]),  # commits per Filing
+                save_labels=lambda *label: raw.update_filing_labels(conn, *label),
             )
     except (ContactMissing, DiskLimit, SecError) as error:
         print(error, file=sys.stderr)

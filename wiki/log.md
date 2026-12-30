@@ -49,3 +49,6 @@
 
 ## [2026-12-30] ingest | Filing download
 - Added `wiki/pages/filing-download.md` (issue #32): command and settings, storage and rerun rules, SEC request rules, fiscal year and period rule with its check on real data, acceptance time finding.
+
+## [2026-12-30] ingest | Filing download label correction
+- Updated `wiki/pages/filing-download.md` (PR #35 review): stored labels are corrected from later listings, temporary file and fsync, compressed bodies refused, mid-month year ends noted.

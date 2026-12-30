@@ -3,12 +3,13 @@
 import gzip
 import hashlib
 import json
+import os
 from datetime import UTC, date, datetime
 
 import pytest
 
 from src.ingestion.__main__ import main
-from src.ingestion.download import DiskLimit, Result, Settings, run_company
+from src.ingestion.download import DiskLimit, Result, Settings, _save, run_company
 from src.ingestion.sec import document_url, submissions_url
 from tests.fakes import MYLAN, MYLAN_EXTRA, accession, fixture, mylan_fake, mylan_rows
 
@@ -17,14 +18,20 @@ def settings(tmp_path, **changes):
     return Settings(root=tmp_path / "filings", min_free_gb=0, **changes)  # the machine's free disk must not matter
 
 
-def run(fake, tmp_path, start=2009, end=None, known=None, rows=None, **changes):
+def run(fake, tmp_path, start=2009, end=None, known=None, rows=None, corrections=None, **changes):
     rows = [] if rows is None else rows
     result = run_company(
         MYLAN, start, end, client=fake.client, settings=settings(tmp_path, **changes),
-        known=set() if known is None else known, save_row=rows.append,
+        known={} if known is None else known, save_row=rows.append,
+        save_labels=lambda *correction: corrections.append(correction) if corrections is not None else None,
         now=lambda: datetime(2026, 1, 1, tzinfo=UTC),
     )
     return result, rows
+
+
+def labels(rows):
+    """What the database would hand back as `known`: accession number -> stored (fiscal year, fiscal period)."""
+    return {r["accession_number"]: (r["fiscal_year"], r["fiscal_period"]) for r in rows}
 
 
 def doc_urls(fake):
@@ -134,9 +141,11 @@ def test_a_main_document_missing_from_sec_comes_from_the_full_submission_without
 def test_a_rerun_skips_filings_that_are_already_stored(tmp_path):
     fake = mylan_fake()
     first, rows = run(fake, tmp_path)
-    known = {r["accession_number"] for r in rows}
+    known = labels(rows)
     before = len(doc_urls(fake))
-    second, more = run(fake, tmp_path, known=known)
+    corrections = []
+    second, more = run(fake, tmp_path, known=known, corrections=corrections)
+    assert not corrections and second.corrected == 0  # nothing is written when nothing changed
     assert (second.found, second.stored, second.skipped) == (first.found, 0, first.found) and not more
     assert len(doc_urls(fake)) == before
 
@@ -151,9 +160,9 @@ def test_a_crash_between_the_file_and_the_row_is_repaired_by_the_rerun_without_a
         saved.append(row)
 
     with pytest.raises(RuntimeError):
-        run_company(MYLAN, 2009, None, client=fake.client, settings=settings(tmp_path), known=set(), save_row=crash_on_third)
+        run_company(MYLAN, 2009, None, client=fake.client, settings=settings(tmp_path), known={}, save_row=crash_on_third, save_labels=None)
     crashed = len(doc_urls(fake))
-    result, rows = run(fake, tmp_path, known={r["accession_number"] for r in saved})
+    result, rows = run(fake, tmp_path, known=labels(saved))
     assert result.stored == result.found - 2 and result.skipped == 2
     assert len(doc_urls(fake)) == crashed + result.found - 3  # the third file was already on disk
     row = next(r for r in rows if r["accession_number"] not in {s["accession_number"] for s in saved})
@@ -164,7 +173,7 @@ def test_a_crash_between_the_file_and_the_row_is_repaired_by_the_rerun_without_a
 def test_a_row_whose_file_is_gone_is_downloaded_again(tmp_path):
     fake = mylan_fake()
     _, rows = run(fake, tmp_path)
-    known = {r["accession_number"] for r in rows}
+    known = labels(rows)
     gone = rows[0]
     (tmp_path / "filings" / gone["raw_file_path"]).unlink()
     result, again = run(fake, tmp_path, known=known)
@@ -212,7 +221,7 @@ def test_the_step_stops_before_downloading_when_raw_files_or_free_disk_cross_the
         fake = mylan_fake()
         with pytest.raises(DiskLimit, match=message):
             run_company(MYLAN, 2009, None, client=fake.client, settings=Settings(root=root, **{"min_free_gb": 0, **changes}),
-                        known=set(), save_row=lambda row: None)
+                        known={}, save_row=lambda row: None, save_labels=None)
         assert not fake.calls
 
 
@@ -224,9 +233,9 @@ def test_settings_come_from_named_variables_with_the_default_limits():
 
 
 def test_the_summary_names_each_count_and_failure():
-    result = Result(found=5, stored=2, skipped=1, failed=[("0000069499-09-000001", "HTTP 500 for u")], stopped="SEC answered 403")
+    result = Result(found=5, stored=2, corrected=3, skipped=1, failed=[("0000069499-09-000001", "HTTP 500 for u")], stopped="SEC answered 403")
     assert result.summary().splitlines() == [
-        "found 5, stored 2, skipped 1, failed 1", "  failed 0000069499-09-000001: HTTP 500 for u", "stopped: SEC answered 403",
+        "found 5, stored 2, corrected 3, skipped 1, failed 1", "  failed 0000069499-09-000001: HTTP 500 for u", "stopped: SEC answered 403",
     ]
 
 
@@ -236,3 +245,84 @@ def test_the_command_fails_with_a_clear_message_when_the_contact_is_missing(caps
     with pytest.raises(SystemExit):
         main(["--cik", "not-a-number", "--start-year", "2020"], env={})
 
+
+
+STUB_QUARTERS = (accession("10-Q", "2007-06-30"), accession("10-Q", "2007-09-30"))
+
+
+@pytest.mark.parametrize("second_start", [2008, 2009])
+def test_a_stored_label_is_corrected_when_a_later_listing_shows_the_year_ends_it_lacked(tmp_path, second_start):
+    early = mylan_fake(until="2007-11-30")  # the 10-KT of the changed year end is not filed yet
+    _, rows = run(early, tmp_path, start=2008)
+    stored = labels(rows)
+    assert [stored[a] for a in STUB_QUARTERS] == [(2008, "Q1"), (2008, "Q2")]
+    full, corrections = mylan_fake(), []
+    result, new_rows = run(full, tmp_path, start=second_start, known=stored, rows=[], corrections=corrections)
+    assert sorted(corrections) == sorted((a, None, None) for a in STUB_QUARTERS)
+    assert result.corrected == 2 and "corrected 2" in result.summary()
+    assert all(r["accession_number"] not in STUB_QUARTERS for r in new_rows)  # no row is rewritten, no document fetched again
+    assert not [u for u in full.urls() if "/Archives/" in u and any(a.replace("-", "") in u for a in STUB_QUARTERS)]
+    assert all(stored[a] == (None, None) for a in STUB_QUARTERS)  # `known` follows the database
+    again = []
+    result, _ = run(mylan_fake(), tmp_path, start=second_start, known=stored, corrections=again)
+    assert result.corrected == 0 and not again  # and the next run finds nothing to correct
+
+
+def test_a_10q_left_empty_because_its_10k_was_late_is_labelled_by_a_later_run(tmp_path):
+    late_10k = accession("10-K", "2008-12-31")
+    main_file = fixture("mylan_submissions.json")
+    recent = main_file["filings"]["recent"]
+    gone = recent["accessionNumber"].index(late_10k)
+    late = {name: [v for i, v in enumerate(values) if i != gone] for name, values in recent.items()}
+    listed = {**main_file, "filings": {**main_file["filings"], "recent": late}}
+    _, rows = run(mylan_fake({submissions_url(MYLAN): json.dumps(listed).encode()}), tmp_path, start=2009)
+    stored = labels(rows)
+    q1 = accession("10-Q", "2009-03-31")
+    assert stored[q1] == (None, None) and late_10k not in stored
+    corrections = []
+    result, new_rows = run(mylan_fake(), tmp_path, start=2009, known=stored, corrections=corrections)
+    assert (q1, 2009, "Q1") in corrections
+    assert [r["accession_number"] for r in new_rows] == [late_10k]  # only the late 10-K is new
+    assert result.stored == 1 and result.corrected == len(corrections) >= 3
+
+
+def test_a_filing_outside_both_windows_keeps_its_label(tmp_path):
+    early = mylan_fake(until="2007-11-30")
+    _, rows = run(early, tmp_path, start=2008)
+    stored = labels(rows)
+    corrections = []
+    run(mylan_fake(), tmp_path, start=2012, known=stored, corrections=corrections)  # its year ends were never read
+    assert not corrections
+
+
+def test_each_save_uses_its_own_temporary_file_in_the_target_folder_and_leaves_none_behind(tmp_path, monkeypatch):
+    used = []
+    real_replace = os.replace
+    monkeypatch.setattr(os, "replace", lambda source, target: (used.append(source), real_replace(source, target))[1])
+    _save(tmp_path / "69499" / "a.gz", b"one")
+    _save(tmp_path / "69499" / "a.gz", b"two")
+    assert len(set(used)) == 2 and all(os.path.dirname(u) == str(tmp_path / "69499") for u in used)
+    assert gzip.decompress((tmp_path / "69499" / "a.gz").read_bytes()) == b"two"
+    assert [p.name for p in (tmp_path / "69499").iterdir()] == ["a.gz"]
+
+
+def test_a_failed_write_removes_its_temporary_file_and_leaves_the_old_document(tmp_path, monkeypatch):
+    _save(tmp_path / "a.gz", b"old")
+
+    def refuse(source, target):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(os, "replace", refuse)
+    with pytest.raises(OSError, match="disk full"):
+        _save(tmp_path / "a.gz", b"new")
+    assert [p.name for p in tmp_path.iterdir()] == ["a.gz"]
+    assert gzip.decompress((tmp_path / "a.gz").read_bytes()) == b"old"
+
+
+def test_the_document_is_flushed_to_disk_before_it_gets_its_final_name(tmp_path, monkeypatch):
+    events = []
+    real_fsync, real_replace = os.fsync, os.replace
+    monkeypatch.setattr(os, "fsync", lambda fd: (events.append("fsync"), real_fsync(fd))[1])
+    monkeypatch.setattr(os, "replace", lambda source, target: (events.append("replace"), real_replace(source, target))[1])
+    _save(tmp_path / "a.gz", b"x")
+    assert events == ["fsync", "replace"]

@@ -59,13 +59,21 @@ class FakeSec:
         return [url for url, _, _ in self.calls]
 
 
-def mylan_fake(changes=None):
-    """Mylan's two saved `submissions` files and an invented document for every row; `changes` replace routes."""
+def cut(columns, until):
+    """The columns of a `submissions` file as SEC would have had them on `until`: only rows filed up to then."""
+    keep = [i for i, filed in enumerate(columns["filingDate"]) if until is None or filed <= until]
+    return {name: [values[i] for i in keep] for name, values in columns.items()}
+
+
+def mylan_fake(changes=None, until=None):
+    """Mylan's two saved `submissions` files (cut at `until`) and an invented document for every row; `changes` replace routes."""
+    main_file, extra = fixture("mylan_submissions.json"), fixture("mylan_submissions_001.json")
+    main_file["filings"]["recent"] = cut(main_file["filings"]["recent"], until)
     routes = {
-        submissions_url(MYLAN): json.dumps(fixture("mylan_submissions.json")).encode(),
-        submissions_url(MYLAN, MYLAN_EXTRA): json.dumps(fixture("mylan_submissions_001.json")).encode(),
+        submissions_url(MYLAN): json.dumps(main_file).encode(),
+        submissions_url(MYLAN, MYLAN_EXTRA): json.dumps(cut(extra, until)).encode(),
     }
     for row in mylan_rows():
         if row["form"] in ("10-K", "10-Q"):
-                routes[document_url(MYLAN, row["accessionNumber"], row["primaryDocument"])] = document(row)
+            routes[document_url(MYLAN, row["accessionNumber"], row["primaryDocument"])] = document(row)
     return FakeSec({**routes, **(changes or {})})
