@@ -432,7 +432,7 @@ def test_an_embedder_that_cannot_be_loaded_ends_the_run_at_once_with_one_clear_l
     for error in (ImportError("No module named 'sentence_transformers'"), OSError("We couldn't connect to huggingface.co")):
         calls = []
 
-        def unavailable(sentences, error=error):
+        def unavailable(sentences, error=error, calls=calls):
             calls.append(sentences)
             raise error
 
