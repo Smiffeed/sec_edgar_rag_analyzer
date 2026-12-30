@@ -1,0 +1,21 @@
+# Production adapters and smoke run
+
+Issue [#16](https://github.com/Smiffeed/sec_edgar_rag_analyzer/issues/16). The engine ports (`Embedder`, `LlmClient`, `Ledger`) filled with real things. Terms: `GLOSSARY.md`; ports: `passage-alignment.md`, `alert-annotation.md`.
+
+- **Embedder**, `src/adapters/embedder.py`: `embed(sentences)` runs `BAAI/bge-large-en-v1.5` (revision pinned in the file) through `sentence-transformers`, unit-length vectors, no query prefix, `[]` for `[]`. The library and the model (about 1.3 GB) load on first call. Dependency group `embeddings` (`uv run --group embeddings ...`); CI never installs it. On Linux the group resolves to CUDA torch: about 5.7 GB installed. On a busy GPU run with `CUDA_VISIBLE_DEVICES=` (CPU: 3 sentences in 6 s including model load; aligning the real pair's 41 changed passages 8 s).
+- **OpenRouter client**, `src/adapters/openrouter.py`, standard library only: `load_settings()` then `openrouter_client(settings)`. POST `{LLM_URL}/chat/completions` with the model id, `max_tokens` (`AnnotationSettings.max_output_tokens`), temperature 0. The cost is `usage.cost` of the reply, in US dollars, always present ([usage accounting](https://openrouter.ai/docs/guides/guides/usage-accounting)); errors are `{"error": {"code", "message"}}` as an HTTP status or inside a 200 ([errors](https://openrouter.ai/docs/api-reference/errors-and-debugging)). The model id returned is the one the reply names.
+  - No usable cost (missing, not a number, negative, not finite) returns NaN, never 0, so `annotate_alerts` uses its estimate.
+  - HTTP error, error object in a 200, a reply that is not JSON or has no text, or a network failure raises `OpenRouterError`; no retry. A refusal, or a cut-off or filtered reply (`finish_reason` `length` or `content_filter`), comes back as text (empty if there is none) with its cost, so the engine records a Rejection. Provider error text is cut at 200 characters with the key and prompt removed.
+  - https only, no redirect followed (`http.client`, a 3xx is an error), the key is not in any repr.
+- **Settings**: `LLM_URL` (optional, default `https://openrouter.ai/api/v1`; `LLM_URL` is also the base URL of the OpenAI-library code), `LLM_API_KEY`, `LLM_MODEL`, `LLM_INPUT_PRICE_PER_MILLION`, `LLM_OUTPUT_PRICE_PER_MILLION` (`openai/gpt-4o-mini`: 0.15 and 0.60). Empty and `.env.example` placeholders (`ai_key`, `URL`) count as missing; one `MissingSettings` names all.
+- **Ledger**, `src/storage/llm_ledger.py`, table `raw.llm_results` (last in `schema.sql`): one row per cache key with the result as jsonb and `cost_usd`; `spent_usd()` is the sum. `record` is one `INSERT ... ON CONFLICT DO UPDATE SET cost_usd = cost_usd + new`: the first result stays, both costs count. Every call is its own transaction, committed on return; a connection with a transaction already open is refused (a rollback would lose spent money, and an open read blocks dbt). `lookup` returns the same dataclasses with tuples. dbt writes only `staging` and `marts`, so a full refresh never touches this table (ADR 0002).
+- **Smoke run**, `tests/live/test_smoke.py` (marker `live`, deselected by `addopts`; a missing `-m live` runs nothing). Pair: Henry Schein 10-K Item 7A, FY2022 and FY2023, about 1,000 words each, in `tests/fixtures/henry_schein/` (source in its README). Real result: Change Score 0.0594, 19 modified, 14 added, 8 removed passages; the prompt is about 10,900 characters (not truncated), estimated at $0.0006. It uses the `test` database only and its own cap of $0.01. The full run is the only paid part (about $0.001):
+
+```sh
+set -a; . ./.env; set +a    # LLM_API_KEY, LLM_MODEL, LLM_INPUT_PRICE_PER_MILLION, LLM_OUTPUT_PRICE_PER_MILLION
+TEST_DATABASE_URL=postgresql://USER:PASSWORD@localhost:PORT/test \
+  uv run --group embeddings --group integration pytest tests/live -m live -s
+```
+
+  The free tests only: add `-k "embedder or free"`. The smoke run resets the schemas of the `test` database first, so each run pays.
+- Verified without the paid call: unit tests with a fake transport shaped like the documented replies; ledger tests on Postgres through `annotate_alerts` (cached rerun, new connection, full budget, two connections on one key, open transaction); the whole path with a fake transport on the real pair.
