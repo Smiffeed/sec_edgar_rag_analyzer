@@ -173,6 +173,10 @@ def gate(database_url):
             conn.commit()  # an open transaction would block the next dbt run from replacing the views
             return {(r[0], r[1]): r[2:] for r in rows}, to_align
 
+        # a database made before issue #45 holds the seed without the score_threshold column: the build must replace it
+        conn.execute("CREATE SCHEMA IF NOT EXISTS staging")
+        conn.execute("CREATE TABLE staging.scored_sections (form text, section_id text)")
+        conn.commit()
         run_dbt_build(conn)
         defaults = read()
         run_dbt_build(conn, "--vars", json.dumps({"min_changed_words": 3}))

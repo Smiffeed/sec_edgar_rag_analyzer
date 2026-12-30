@@ -12,6 +12,12 @@ models:
     staging:
       +materialized: view
 
+seeds:
+  sec_edgar:
+    # Replaced on every run: dbt loads a seed into its existing table, which fails when the CSV gained a column (score_threshold).
+    scored_sections:
+      +full_refresh: true
+
 # The score threshold is per Section id, in the seed scored_sections. Placeholder until the evaluation tunes it; inclusive.
 vars:
   min_changed_words: 25 # changed words (added, removed, and the words that differ in a modified passage) at or above it, on top of the score threshold: the alert gate
