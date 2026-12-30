@@ -5,6 +5,7 @@ select
     fiscal_year,
     fiscal_period,
     filing_date,
+    accepted_at,
     raw_file_path,
     file_hash,
     source_url,

@@ -36,7 +36,7 @@ def one_hot_embedder(sentences):
 def filing_row(accession, cik, form, year, period):
     return {
         "accession_number": accession, "cik": cik, "form": form, "fiscal_year": year, "fiscal_period": period,
-        "filing_date": date(year + 1, 3, 1), "raw_file_path": f"{accession}.html.gz", "file_hash": "h",
+        "filing_date": date(year + 1, 3, 1), "accepted_at": None, "raw_file_path": f"{accession}.html.gz", "file_hash": "h",
         "source_url": "https://example.com/x", "fetched_at": datetime(2026, 1, 1, tzinfo=UTC), "quality_flags": [],
     }
 

@@ -20,7 +20,7 @@ from src.storage.section_id import section_id_text
 TABLES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "filings": (
         ("accession_number", "cik", "form", "fiscal_year", "fiscal_period", "filing_date",
-         "raw_file_path", "file_hash", "source_url", "fetched_at", "quality_flags"),
+         "accepted_at", "raw_file_path", "file_hash", "source_url", "fetched_at", "quality_flags"),
         ("accession_number",),
     ),
     "sections": (

@@ -16,7 +16,7 @@ def filing(cik, n, form, year, period, filed, accession=None):
     accession = accession or f"{cik:04d}-{n}"
     return {
         "accession_number": accession, "cik": cik, "form": form, "fiscal_year": year, "fiscal_period": period,
-        "filing_date": filed, "raw_file_path": f"{accession}.html.gz", "file_hash": "h",
+        "filing_date": filed, "accepted_at": None, "raw_file_path": f"{accession}.html.gz", "file_hash": "h",
         "source_url": "https://example.com/x", "fetched_at": datetime(2026, 1, 1, tzinfo=UTC),
         "quality_flags": [],
     }

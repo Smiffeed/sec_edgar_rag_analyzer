@@ -13,12 +13,16 @@ CREATE TABLE IF NOT EXISTS raw.filings (
     fiscal_year      integer,
     fiscal_period    text,  -- FY, Q1, Q2 or Q3; null when unknown (dbt warns on any other value)
     filing_date      date        NOT NULL,
+    accepted_at      timestamptz,  -- when SEC accepted the Filing (UTC); older Filings carry only a date, at midnight Eastern
     raw_file_path    text        NOT NULL,
     file_hash        text        NOT NULL,
     source_url       text        NOT NULL,
     fetched_at       timestamptz NOT NULL,
     quality_flags    text[]      NOT NULL DEFAULT '{}'
 );
+
+-- CREATE TABLE IF NOT EXISTS leaves an existing table alone, so a column added later needs its own statement.
+ALTER TABLE raw.filings ADD COLUMN IF NOT EXISTS accepted_at timestamptz;
 
 CREATE TABLE IF NOT EXISTS raw.sections (
     accession_number text    NOT NULL,
