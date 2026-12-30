@@ -10,6 +10,7 @@ from src.ingestion.sec import (
     SecClient,
     SecError,
     SecForbidden,
+    SecNotFound,
     cik_number,
     document_url,
     http_fetch,
@@ -75,9 +76,14 @@ def test_403_stops_at_once_and_other_client_errors_are_not_retried():
     fake = FakeSec({URL: 403, submissions_url(1): 404})
     with pytest.raises(SecForbidden, match="403"):
         fake.client.get(URL)
-    with pytest.raises(SecError, match="404"):
+    with pytest.raises(SecNotFound, match="404"):  # its own subclass of SecError: callers never compare message text
         fake.client.get(submissions_url(1))
-    assert len(fake.calls) == 2
+    assert issubclass(SecNotFound, SecError) and not issubclass(SecNotFound, SecForbidden)
+    fake = FakeSec({URL: 410})
+    with pytest.raises(SecError, match="410") as raised:
+        fake.client.get(URL)
+    assert type(raised.value) is SecError
+    assert len(fake.calls) == 1
 
 
 @pytest.mark.parametrize("url", [

@@ -58,3 +58,6 @@
 
 ## [2026-12-30] ingest | Production adapters review fixes
 - Updated `wiki/pages/production-adapters.md` (PR #36 review): provider price limit and BYOK cost, paid replies without text become Rejections, reply model id checked, key checked, `uv --env-file` smoke command, live test keeps the client cost, end-to-end integration test.
+
+## [2026-12-30] ingest | Filing download: 404 on the main document
+- Updated `wiki/pages/filing-download.md` (issue #37): live run result, a 404 on the named main document falls back to the full submission (`source_url` is its address), and a file without a row is now fetched again instead of reused.

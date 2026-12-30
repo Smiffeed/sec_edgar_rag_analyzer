@@ -11,7 +11,15 @@ import pytest
 from src.ingestion.__main__ import main
 from src.ingestion.download import DiskLimit, Result, Settings, _save, run_company
 from src.ingestion.sec import document_url, submissions_url
-from tests.fakes import MYLAN, MYLAN_EXTRA, accession, fixture, mylan_fake, mylan_rows
+from tests.fakes import (
+    MYLAN,
+    MYLAN_EXTRA,
+    accession,
+    document,
+    fixture,
+    mylan_fake,
+    mylan_rows,
+)
 
 
 def settings(tmp_path, **changes):
@@ -138,6 +146,74 @@ def test_a_main_document_missing_from_sec_comes_from_the_full_submission_without
     assert result.stored == result.found - 1
 
 
+MAIN = b"<html>main text</html>"
+FULL = (
+    b"<SEC-DOCUMENT>\n<DOCUMENT>\n<TYPE>10-Q\n<SEQUENCE>1\n<TEXT>\n<html>main text</html>\n</TEXT>\n</DOCUMENT>\n"
+    b"<DOCUMENT>\n<TYPE>EX-31\n<TEXT>\ncertification\n</TEXT>\n</DOCUMENT>\n</SEC-DOCUMENT>"
+)
+
+
+def source_row(number):
+    return next(r for r in mylan_rows() if r["accessionNumber"] == number)
+
+
+def named_url(number):
+    return document_url(MYLAN, number, source_row(number)["primaryDocument"])
+
+
+def old_filing_fake(named_missing, full=FULL):
+    """A fake SEC where one 10-Q's named main document is 404 (or fine) and its full submission file is `full`."""
+    number = accession("10-Q", "2009-06-30")
+    changes = {document_url(MYLAN, number, ""): full}
+    if named_missing:
+        changes[named_url(number)] = 404
+    return mylan_fake(changes), number
+
+
+def test_a_404_on_the_named_main_document_takes_it_from_the_full_submission_without_exhibits(tmp_path):
+    fake, number = old_filing_fake(True)
+    result, rows = run(fake, tmp_path)
+    row = next(r for r in rows if r["accession_number"] == number)
+    assert gzip.decompress((tmp_path / "filings" / row["raw_file_path"]).read_bytes()) == MAIN
+    assert row["source_url"] == document_url(MYLAN, number, "")  # the address the text really came from
+    assert row["file_hash"] == hashlib.sha256(MAIN).hexdigest()
+    assert result.stored == result.found and not result.failed
+    assert fake.urls().index(named_url(number)) < fake.urls().index(document_url(MYLAN, number, ""))
+    other = next(r for r in rows if r["accession_number"] != number)  # the others are untouched
+    assert other["source_url"] == named_url(other["accession_number"])
+
+
+def test_the_full_submission_is_not_asked_for_when_the_named_document_exists(tmp_path):
+    fake, number = old_filing_fake(False)
+    run(fake, tmp_path)
+    assert document_url(MYLAN, number, "") not in fake.urls()
+
+
+@pytest.mark.parametrize("status", [500, 410])
+def test_only_a_404_falls_back_to_the_full_submission(tmp_path, status):
+    fake, number = old_filing_fake(True)
+    fake.routes[named_url(number)] = [status]
+    result, _ = run(fake, tmp_path)
+    assert [a for a, _ in result.failed] == [number] and f"HTTP {status}" in result.failed[0][1]
+    assert document_url(MYLAN, number, "") not in fake.urls()
+
+
+def test_a_403_on_the_named_document_still_stops_the_step_without_the_fallback(tmp_path):
+    fake, number = old_filing_fake(True)
+    fake.routes[named_url(number)] = 403
+    result, _ = run(fake, tmp_path)
+    assert "403" in result.stopped and document_url(MYLAN, number, "") not in fake.urls()
+
+
+@pytest.mark.parametrize("full, reason", [(404, "full submission"), (FULL.replace(b"<TYPE>10-Q", b"<TYPE>8-K"), "no 10-Q document")])
+def test_a_filing_fails_clearly_when_the_full_submission_is_missing_or_has_no_document_of_its_form(tmp_path, full, reason):
+    fake, number = old_filing_fake(True, full)
+    result, rows = run(fake, tmp_path)
+    assert [a for a, _ in result.failed] == [number] and reason in result.failed[0][1]
+    assert result.stored == result.found - 1 == len(rows)
+    assert not (tmp_path / "filings" / "69499" / f"{number}.gz").exists()
+
+
 def test_a_rerun_skips_filings_that_are_already_stored(tmp_path):
     fake = mylan_fake()
     first, rows = run(fake, tmp_path)
@@ -150,24 +226,20 @@ def test_a_rerun_skips_filings_that_are_already_stored(tmp_path):
     assert len(doc_urls(fake)) == before
 
 
-def test_a_crash_between_the_file_and_the_row_is_repaired_by_the_rerun_without_a_new_request(tmp_path):
-    fake = mylan_fake()
-    saved = []
-
-    def crash_on_third(row):
-        if len(saved) == 2:
-            raise RuntimeError("crash")
-        saved.append(row)
-
-    with pytest.raises(RuntimeError):
-        run_company(MYLAN, 2009, None, client=fake.client, settings=settings(tmp_path), known={}, save_row=crash_on_third, save_labels=None)
-    crashed = len(doc_urls(fake))
-    result, rows = run(fake, tmp_path, known=labels(saved))
-    assert result.stored == result.found - 2 and result.skipped == 2
-    assert len(doc_urls(fake)) == crashed + result.found - 3  # the third file was already on disk
-    row = next(r for r in rows if r["accession_number"] not in {s["accession_number"] for s in saved})
-    stored = gzip.decompress((tmp_path / "filings" / row["raw_file_path"]).read_bytes())
+@pytest.mark.parametrize("named_missing", [False, True])
+def test_a_file_left_by_a_crash_without_its_row_is_fetched_again_so_source_url_and_hash_are_right(tmp_path, named_missing):
+    fake, number = old_filing_fake(named_missing)
+    leftover = tmp_path / "filings" / "69499" / f"{number}.gz"
+    leftover.parent.mkdir(parents=True)
+    leftover.write_bytes(gzip.compress(b"left by a crash"))
+    result, rows = run(fake, tmp_path)
+    row = next(r for r in rows if r["accession_number"] == number)
+    stored = gzip.decompress(leftover.read_bytes())
+    assert stored == (MAIN if named_missing else document(source_row(number)))
     assert row["file_hash"] == hashlib.sha256(stored).hexdigest()
+    assert row["source_url"] == (document_url(MYLAN, number, "") if named_missing else named_url(number))
+    assert fake.urls().count(named_url(number)) == 1 and fake.urls().count(document_url(MYLAN, number, "")) == named_missing
+    assert result.stored == result.found == len(rows)
 
 
 def test_a_row_whose_file_is_gone_is_downloaded_again(tmp_path):
