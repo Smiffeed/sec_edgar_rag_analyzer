@@ -20,12 +20,19 @@ dependencies = [
 pythonpath = [
   "."
 ]
+# The manual smoke run (tests/live) pays for a real model call: `pytest tests/live -m live` selects it.
+addopts = '-m "not live"'
+markers = ["live: manual smoke run on real models; needs the embeddings group, a key and a database"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["src", "airflow"]
 
 # CI's integration job installs just these two groups (uv sync --only-group).
 [dependency-groups]
+# The real embedder (CI does not install it): uv run --group embeddings ...
+embeddings = [
+    "sentence-transformers>=3.0",
+]
 dbt = [
     "dbt-postgres>=1.9",
 ]
