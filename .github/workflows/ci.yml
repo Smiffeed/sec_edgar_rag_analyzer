@@ -34,7 +34,7 @@ jobs:
       - name: install Dependencies
         run: |
           uv venv
-          uv pip install ruff bandit pytest unstructured
+          uv pip install --group extraction ruff bandit pytest unstructured
 
         # The Linter: Check for messy code and formatting errors
       - name: Lint with ruff
@@ -96,7 +96,7 @@ jobs:
 
       # Only the groups this job needs, not Airflow and the rest
       - name: Install dependencies
-        run: uv sync --locked --only-group integration --only-group dbt
+        run: uv sync --locked --only-group integration --only-group dbt --only-group extraction
 
       - name: Run integration tests
         run: uv run --no-sync pytest tests/integration

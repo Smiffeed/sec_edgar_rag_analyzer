@@ -31,8 +31,10 @@ CREATE TABLE IF NOT EXISTS raw.sections (
     is_pointer       boolean NOT NULL DEFAULT false,
     word_count       integer NOT NULL,
     quality_flags    text[]  NOT NULL DEFAULT '{}',
+    code_version     text    NOT NULL DEFAULT '',  -- the extraction code that split the Filing; '' = unknown
     PRIMARY KEY (accession_number, section_id)
 );
+ALTER TABLE raw.sections ADD COLUMN IF NOT EXISTS code_version text NOT NULL DEFAULT '';
 
 -- Convention: `input_hash` in change_scores and in passages is the hash of the same pair of Section texts
 -- (current and Predecessor). dbt counts only the passages whose hash equals the Change Score's.

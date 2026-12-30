@@ -46,8 +46,12 @@ def apply_schema(conn: psycopg.Connection) -> None:
     conn.commit()
 
 
-def _insert(conn: psycopg.Connection, table: str, rows: Iterable[Mapping[str, Any]], *, upsert: bool) -> None:
+def _insert(
+    conn: psycopg.Connection, table: str, rows: Iterable[Mapping[str, Any]], *, upsert: bool,
+    extra_columns: tuple[str, ...] = (),
+) -> None:
     columns, key = TABLES[table]
+    columns += extra_columns
     rows = [dict(row) for row in rows]
     for row in rows:
         if "section_id" in row:
@@ -114,3 +118,13 @@ def replace_passages(
             (accession_number, section_text),
         )
         _insert(conn, "passages", rows, upsert=False)
+
+
+def replace_sections(
+    conn: psycopg.Connection, accession_number: str, sections: Iterable[Mapping[str, Any]], code_version: str
+) -> None:
+    """Replace all Sections of one Filing in one transaction; none is left from an earlier run (none given: all go)."""
+    rows = [{**s, "accession_number": accession_number, "code_version": code_version} for s in sections]
+    with conn.transaction():
+        conn.execute("DELETE FROM raw.sections WHERE accession_number = %s", (accession_number,))
+        _insert(conn, "sections", rows, upsert=False, extra_columns=("code_version",))
