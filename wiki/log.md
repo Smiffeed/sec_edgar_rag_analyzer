@@ -34,3 +34,6 @@
 
 ## [2026-12-30] ingest | Postgres and dbt foundation
 - Added `wiki/pages/postgres-dbt-foundation.md` (issue #23): sec-db service, raw tables and writer, stg_filings, CI integration job.
+
+## [2026-12-30] ingest | Alert annotation
+- Added `wiki/pages/alert-annotation.md` (issue #14): entry point, prompt rules, validation, rejections.
