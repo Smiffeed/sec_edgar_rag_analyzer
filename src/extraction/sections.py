@@ -15,8 +15,8 @@ EDGARTOOLS_VERSION = "6.7.0"  # the pin in pyproject.toml (group `extraction`); 
 CODE_VERSION = f"1+edgartools-{EDGARTOOLS_VERSION}"  # raise the first number when this module changes what it stores
 
 # Longest Section, in words, that can be a pointer. Tuned on the real pointers checked in
-# tests/unit/test_section_extraction.py (the longest has 33 words) against the longest false friend, a 10-Q Item 1A with
-# a sentence about the annual report on Form 10-K (never a pointer: it names no annual report to shareholders).
+# tests/unit/test_section_extraction.py (32 to 44 words); 150 leaves room for longer ones, and the false friends (a 10-Q Item 1A with
+# a sentence about the annual report on Form 10-K) are kept out by the reference rule, not by length. Re-tune on IBM 2012.
 POINTER_MAX_WORDS = 150
 # A pointer sends the reader to the annual report to shareholders or to its exhibit (EX-13).
 _REPORT_REFERENCE = re.compile(
