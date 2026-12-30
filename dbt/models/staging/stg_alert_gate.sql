@@ -1,5 +1,5 @@
 -- One row per Section Change with a current Change Score. passes_alert_gate: can be scored, score at or above
--- score_threshold, and added + modified words at or above min_changed_words. Only passages with the input_hash of
+-- the score_threshold of its Section id (seed scored_sections), and changed words (the sum of raw.passages.word_count) at or above min_changed_words. Only passages with the input_hash of
 -- the current Change Score count: input_hash is the hash of the same pair of Section texts in both raw tables.
 -- A Change Score is current only when it was made for the Predecessor dbt gives now and its input_hash is the hash of the
 -- Section texts now in raw.sections, both sides; otherwise it is stale and has no row (like a score for an older Predecessor).
@@ -19,12 +19,14 @@ scored as (
         change.predecessor_accession_number,
         change.not_comparable_reason,
         score.change_score,
+        scored_section.score_threshold,
         coalesce(passage_words.changed_words, 0) as changed_words
     from {{ ref('stg_section_changes') }} as change
     inner join {{ source('raw', 'change_scores') }} as score
         on score.accession_number = change.accession_number
         and score.section_id = change.section_id
         and score.predecessor_accession_number = change.predecessor_accession_number
+    inner join {{ ref('scored_sections') }} as scored_section on scored_section.section_id = change.section_id
     left join {{ source('raw', 'sections') }} as current_section
         on current_section.accession_number = change.accession_number
         and current_section.section_id = change.section_id
@@ -47,6 +49,6 @@ scored as (
 select
     *,
     not_comparable_reason is null
-        and change_score >= cast({{ var('score_threshold') }} as double precision)
+        and change_score >= cast(score_threshold as double precision)
         and changed_words >= {{ var('min_changed_words') }} as passes_alert_gate
 from scored

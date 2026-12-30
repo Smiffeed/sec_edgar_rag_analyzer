@@ -12,10 +12,9 @@ models:
     staging:
       +materialized: view
 
-# Placeholders until the evaluation tunes them; both limits are inclusive. Override with `--vars '{score_threshold: 0.2}'`.
+# The score threshold is per Section id, in the seed scored_sections. Placeholder until the evaluation tunes it; inclusive.
 vars:
-  score_threshold: 0.1 # Change Score at or above it: the Section Change goes to passage alignment
-  min_changed_words: 25 # added + modified words at or above it, on top of the score threshold: the alert gate
+  min_changed_words: 25 # changed words (added, removed, and the words that differ in a modified passage) at or above it, on top of the score threshold: the alert gate
 
 # Data quality limits (issue #34). Override per run with `--vars '{min_section_words: 40}'`.
   min_section_words: 50 # a Section with fewer words (and more than 0) only warns; an empty Section fails

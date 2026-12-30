@@ -1,11 +1,15 @@
 """Score threshold and alert gate (issue #13): load `raw` like Python would, run dbt, check the rows.
 
 Real Change Scores and passages (`compare_filings`, `align_passages` with a fake embedder) for the two text
-examples; hand-set numbers for the rest. Two dbt runs: the committed variables, then other values via `--vars`.
+examples; hand-set numbers for the rest. Two dbt runs: the committed settings, then another `min_changed_words` via `--vars`.
+The score thresholds are read from the seed `scored_sections` (one per Section id, issue #45).
 """
 
+import csv
 import json
+import math
 from datetime import UTC, date, datetime
+from pathlib import Path
 
 import pytest
 
@@ -17,6 +21,8 @@ from src.section_changes.common import input_hash
 from src.storage import raw
 from tests.integration.database import connect_test_database, run_dbt_build
 
+SEED = Path(__file__).parents[2] / "dbt" / "seeds" / "scored_sections.csv"
+THRESHOLDS = {row["section_id"]: float(row["score_threshold"]) for row in csv.DictReader(SEED.open())}
 ITEM_3 = ("10-K", "3")
 RISK_FACTORS = ("10-Q", "II", "1A")
 
@@ -61,7 +67,7 @@ def passage(kind, words, input_hash="h"):
     return {
         "kind": kind, "current_text": None if kind == "removed" else text,
         "predecessor_text": None if kind == "added" else "old text",
-        "word_count": 0 if kind == "removed" else words, "code_version": "test", "input_hash": input_hash,
+        "word_count": words, "code_version": "test", "input_hash": input_hash,
     }
 
 
@@ -80,11 +86,11 @@ def compared(accession, predecessor, form, section_id, text, predecessor_text):
 
 # (section id, Change Score, passages): company 1, a 10-K whose Predecessor has every one of these Sections.
 HAND_SET = {
-    ("10-K", "1"): (0.1, [passage("added", 25)]),  # exactly at both limits: passes
-    ("10-K", "1A"): (0.1, [passage("added", 24)]),  # one word short
-    ("10-K", "7"): (0.0999, [passage("added", 25)]),  # a hair under the score threshold
-    ("10-K", "7A"): (0.05, [passage("added", 100), passage("modified", 100)]),  # low score, many words
-    ("10-K", "9A"): (0.9, [passage("removed", 80), passage("removed", 80)]),  # only removed passages
+    ("10-K", "1"): (THRESHOLDS["10-K/1"], [passage("added", 25)]),  # exactly at both limits: passes
+    ("10-K", "1A"): (THRESHOLDS["10-K/1"], [passage("added", 24)]),  # the same score is enough here, one word short
+    ("10-K", "7"): (math.nextafter(THRESHOLDS["10-K/7"], 0), [passage("added", 25)]),  # a hair under its score threshold
+    ("10-K", "7A"): (THRESHOLDS["10-K/1"], [passage("added", 100), passage("modified", 100)]),  # the score that passes 10-K/1 is too low here
+    ("10-K", "9A"): (0.9, [passage("removed", 80), passage("removed", 80)]),  # only removed passages: their words count
 }
 
 
@@ -169,7 +175,7 @@ def gate(database_url):
 
         run_dbt_build(conn)
         defaults = read()
-        run_dbt_build(conn, "--vars", json.dumps({"score_threshold": 0.0, "min_changed_words": 3}))
+        run_dbt_build(conn, "--vars", json.dumps({"min_changed_words": 3}))
         return defaults, read(), compared("0001-b", "0001-a", "10-K", ITEM_3, "See Note 12.", "None.")
 
 
@@ -182,19 +188,19 @@ def test_item_3_none_to_see_note_does_not_pass_despite_a_high_score(gate):
     assert score["change_score"] == 1.0  # real score from compare_filings
     assert [p["word_count"] for p in passages] == [3, 0]
     _, _, change_score, words, ok = defaults[0][("0001-b", "10-K/3")]
-    assert (change_score, words, ok) == (1.0, 3, False)
+    assert (change_score, words, ok) == (1.0, 3, False)  # 2 + 1 words
     assert ("0001-b", "10-K/3") in defaults[1]  # still aligned: the score threshold only
 
 
 def test_10_q_risk_factors_going_from_no_changes_to_two_new_risk_factors_passes(gate):
     defaults, _, _ = gate
     _, _, change_score, words, ok = defaults[0][("0002-b", "10-Q/II/1A")]
-    assert change_score >= 0.1 and words == 59 and ok  # 33 + 26 words of the two new risk factors
+    assert change_score >= THRESHOLDS["10-Q/II/1A"] and words == 59 and ok  # 33 + 26 words of the two new risk factors
 
 
 def test_low_score_with_many_changed_words_does_not_pass(gate):
     defaults, _, _ = gate
-    assert defaults[0][("0001-b", "10-K/7A")][-3:] == (0.05, 200, False)
+    assert defaults[0][("0001-b", "10-K/7A")][-3:] == (THRESHOLDS["10-K/1"], 200, False)
     assert ("0001-b", "10-K/7A") not in defaults[1]
 
 
@@ -210,9 +216,9 @@ def test_not_comparable_section_changes_never_pass(gate):
 
 def test_values_exactly_at_each_limit_pass_and_one_step_below_does_not(gate):
     defaults, _, _ = gate
-    assert passes(defaults[0], "0001-b", "10-K/1")  # score 0.1, 25 words
+    assert passes(defaults[0], "0001-b", "10-K/1")  # score exactly at its threshold, 25 words
     assert not passes(defaults[0], "0001-b", "10-K/1A")  # 24 words
-    assert not passes(defaults[0], "0001-b", "10-K/7")  # score 0.0999
+    assert not passes(defaults[0], "0001-b", "10-K/7")  # score one step below its threshold
     assert {("0001-b", "10-K/1"), ("0001-b", "10-K/1A")} <= defaults[1]  # inclusive score threshold
     assert ("0001-b", "10-K/7") not in defaults[1]
 
@@ -224,9 +230,9 @@ def test_a_score_against_an_older_pairing_is_ignored(gate):
         assert ("0003-b", "10-K/1") not in to_align
 
 
-def test_only_removed_passages_and_no_passages_count_as_zero_words_and_do_not_pass(gate):
+def test_removed_passages_count_their_words_and_no_passages_count_as_zero_and_do_not_pass(gate):
     defaults, _, _ = gate
-    assert defaults[0][("0001-b", "10-K/9A")][-2:] == (0, False)  # score 0.9, two removed passages
+    assert defaults[0][("0001-b", "10-K/9A")][-2:] == (160, True)  # score 0.9, two removed passages of 80 words
     assert defaults[0][("0002-b", "10-Q/I/2")][-2:] == (0, False)  # score 0.9, no passages
 
 
@@ -239,13 +245,21 @@ def test_the_gate_has_one_row_per_current_score_and_the_alignment_keeps_the_scor
     }
 
 
-def test_other_values_through_vars_change_the_results_without_code_changes(gate):
+def test_another_min_changed_words_through_vars_changes_the_result_without_code_changes(gate):
     defaults, rerun, _ = gate
     assert not passes(defaults[0], "0001-b", "10-K/3") and passes(rerun[0], "0001-b", "10-K/3")  # 1.0 and 3 words
-    assert not passes(defaults[0], "0001-b", "10-K/7A") and passes(rerun[0], "0001-b", "10-K/7A")  # 0.05, 200
-    assert ("0001-b", "10-K/7A") in rerun[1] and ("0001-b", "10-K/7A") not in defaults[1]
-    assert not passes(rerun[0], "0001-b", "10-K/9A")  # still no added words
+    assert not passes(defaults[0], "0001-b", "10-K/1A") and passes(rerun[0], "0001-b", "10-K/1A")  # 24 words
+    assert not passes(rerun[0], "0001-b", "10-K/7A")  # the score is still below its threshold
+    assert rerun[1] == defaults[1]  # min_changed_words does not change what is aligned
     assert ("0002-b", "10-Q/II/1") not in rerun[1]  # still Not comparable
+
+
+def test_the_same_score_passes_for_one_section_id_and_not_for_another(gate):
+    defaults, _, _ = gate
+    score = THRESHOLDS["10-K/1"]
+    assert defaults[0][("0001-b", "10-K/1")][2] == defaults[0][("0001-b", "10-K/7A")][2] == score
+    assert passes(defaults[0], "0001-b", "10-K/1") and not passes(defaults[0], "0001-b", "10-K/7A")  # 200 words either way
+    assert ("0001-b", "10-K/1") in defaults[1] and ("0001-b", "10-K/7A") not in defaults[1]
 
 
 def test_passages_of_another_input_hash_do_not_count(gate):

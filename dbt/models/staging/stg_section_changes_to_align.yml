@@ -3,8 +3,8 @@ version: 2
 models:
   - name: stg_section_changes_to_align
     description: >
-      Section Changes that can be scored and whose current Change Score is at or above the dbt variable
-      score_threshold (inclusive). `python -m src.section_changes align` aligns the passages of exactly these. A Change Score counts only when its
+      Section Changes that can be scored and whose current Change Score is at or above the score_threshold of their
+      Section id in the seed scored_sections (inclusive). `python -m src.section_changes align` aligns the passages of exactly these. A Change Score counts only when its
       predecessor_accession_number is the Predecessor stg_section_changes gives now; a score made against an older
       pairing is stale and ignored.
     data_tests:
