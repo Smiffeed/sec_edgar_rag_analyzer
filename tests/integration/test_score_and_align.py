@@ -304,6 +304,50 @@ def test_a_text_that_changed_between_score_and_align_is_reported_and_gets_no_pas
     assert not run_align(database_url, one_hot).failed and passages(hand, "10-K/7A")
 
 
+def gate_row(conn, section_id="10-K/1A"):
+    row = conn.execute(
+        "SELECT change_score, changed_words, passes_alert_gate FROM staging.stg_alert_gate "
+        "WHERE accession_number = %s AND section_id = %s", (B, section_id),
+    ).fetchone()
+    conn.commit()
+    return row
+
+
+def set_text(conn, accession, section_id, new_text):
+    conn.execute("UPDATE raw.sections SET text = %s WHERE accession_number = %s AND section_id = %s", (new_text, accession, section_id))
+    conn.commit()
+
+
+def test_a_change_score_made_for_other_texts_than_the_ones_now_stored_is_stale_and_has_no_row_in_the_gate(hand, database_url):
+    run_score(database_url)
+    run_align(database_url, one_hot)
+    assert gate_row(hand)[2] is True
+    set_text(hand, B, "10-K/1A", prose("risk", replaced=20))  # the current side changed, nothing run again
+    assert gate_row(hand) is None
+    assert gate_row(hand, "10-K/9A")[2] is True  # the others are untouched
+    result = run_align(database_url, one_hot)  # the alignment still says what to do: dbt's view is the same as before
+    assert [(f, "score it again" in r) for f, r in result.failed] == [("h-b 10-K/1A", True)]
+    run_score(database_url)
+    assert gate_row(hand)[:2] == (change_score(prose("risk", replaced=20), SECTIONS["1A"][0]), 0)  # the row is back, not yet aligned
+    run_align(database_url, one_hot)
+    assert gate_row(hand)[1] > 0 and gate_row(hand)[2] is True
+
+    set_text(hand, A, "10-K/1A", prose("risk", count=25))  # the Predecessor side changed, nothing run again
+    assert gate_row(hand) is None
+    run_score(database_url)
+    assert gate_row(hand) is not None
+
+
+def test_the_hash_in_dbt_is_the_hash_of_the_python_function_also_for_an_emoji_and_an_accented_letter(hand, database_url):
+    # stg_alert_gate computes the same SHA-256 in SQL as common.input_hash; the two must stay equal, or no row ever passes.
+    set_text(hand, B, "10-K/1A", prose("risk", replaced=15) + " Our caf\u00e9 in Z\u00fcrich lost \U0001f600 customers.")
+    set_text(hand, A, "10-K/1A", prose("risk") + " Na\u00efve r\u00e9sum\u00e9 \u2028 line separator.")
+    run_score(database_url)
+    run_align(database_url, one_hot)
+    row = gate_row(hand)
+    assert row is not None and row[2] is True
+
+
 def test_one_section_change_that_fails_is_reported_with_its_reason_and_the_rest_continue(hand, database_url, monkeypatch):
     hand.execute("UPDATE raw.sections SET text = text || ' POISON' WHERE accession_number = %s AND section_id = '10-K/7A'", (B,))
     hand.commit()

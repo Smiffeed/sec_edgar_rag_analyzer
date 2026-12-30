@@ -4,14 +4,16 @@ models:
   - name: stg_alert_gate
     description: >
       One row per Section Change that has a current Change Score (one made against the Predecessor
-      stg_section_changes gives now; older ones are stale and ignored), with its score, its added + modified words
+      stg_section_changes gives now, and whose input_hash is the hash of the Section texts now in raw.sections, both sides; any
+      other is stale and ignored, so it has no row), with its score, its added + modified words
       and passes_alert_gate. A row passes when it can be scored, the score is at or above the dbt variable
       score_threshold and the words are at or above min_changed_words (both inclusive). The gate never changes the
       score. Words are the sum of raw.passages.word_count (removed passages carry 0); a Section Change with no passages
       has 0 words and does not pass, so this does not tell "not aligned yet" from "nothing added". Only passages whose
       input_hash equals the input_hash of the current Change Score count; passages left from an earlier pairing or
       Section text are stale and add 0 words. This relies on the convention that input_hash in raw.change_scores and
-      in raw.passages is the hash of the same pair of Section texts (see src/storage/schema.sql).
+      in raw.passages is the hash of the same pair of Section texts (see src/storage/schema.sql). The hash is computed in SQL, equal to `input_hash` in src/section_changes/common.py. A row
+      with a text missing on one side (new or dropped Section) has no hash to compare, is Not comparable and never passes.
     data_tests:
       - unique:
           column_name: "accession_number || '/' || section_id"

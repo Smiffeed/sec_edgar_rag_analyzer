@@ -10,7 +10,11 @@ LOST_CONNECTION = (psycopg.OperationalError, psycopg.InterfaceError)
 
 
 def input_hash(text: str, predecessor_text: str) -> str:
-    """SHA-256 over the Section text and the Predecessor's, each after its length, so no two pairs of texts give one byte string."""
+    """SHA-256 over the Section text and the Predecessor's, each after its length, so no two pairs of texts give one byte string.
+
+    dbt/models/staging/stg_alert_gate.sql computes the same hash in SQL (8-byte big-endian length in bytes, then the UTF-8 bytes,
+    for each text) to ignore a stale Change Score: the two must stay equal.
+    """
     digest = hashlib.sha256()
     for part in (text, predecessor_text):
         data = part.encode()
