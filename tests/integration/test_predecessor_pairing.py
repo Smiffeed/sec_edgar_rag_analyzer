@@ -80,9 +80,12 @@ FILINGS = [
     filing(12, "b", "10-K", 2022, "FY", d(2023)),
 ]
 
+# A Filing needs two scored Sections that pass, or it fails its data quality check (issue #34): most have a second one here.
 SECTIONS = [
     section("0003-a", ("10-K", "1")),
+    section("0003-a", ("10-K", "7")),
     section("0003-b", ("10-K", "1")),
+    section("0003-b", ("10-K", "7")),
     section("0003-amend", ("10-K", "1")),
     section("0005-a", ("10-K", "1")),
     section("0005-a", ("10-K", "7"), pointer=True),
@@ -103,17 +106,25 @@ SECTIONS = [
     section("0006-b", ("10-K", "1C")),
     section("0006-b", ("10-K", "1B")),  # outside the scored set, only here
     section("0001-a", ("10-Q", "II", "1A")),
+    section("0001-a", ("10-Q", "I", "2")),
     section("0001-c", ("10-Q", "II", "1A")),
     section("0001-c", ("10-Q", "I", "2")),
     section("0002-b", ("10-K405", "1")),
+    section("0002-b", ("10-K405", "7")),
     section("0002-c", ("10-K", "1")),
+    section("0002-c", ("10-K", "7")),
     section("0007-b", ("10-K", "1")),
+    section("0007-b", ("10-K", "7")),
     section("0008-n", ("10-K", "1")),
+    section("0008-n", ("10-K", "7")),
     section("0008-5", ("10-K", "1")),
+    section("0008-5", ("10-K", "7")),
     section("0008-1", ("10-K", "1")),
     section("0008-9", ("10-K", "1")),
     section("0009-a", ("10-Q", "I", "2")),
+    section("0009-a", ("10-Q", "II", "1")),
     section("0007-a", ("10-K", "3")),  # two years back: must not leak into 0007-b
+    section("0007-a", ("10-K", "7")),
     section("0012-a", ("10-K", "1")),
     section("0012-a", ("10-K", "7A"), pointer=True),
     section("0012-a", ("10-K", "1C")),
@@ -236,6 +247,6 @@ def test_filing_without_sections_drops_every_scored_section_of_its_predecessor(p
 
 def test_filing_without_predecessor_has_rows_only_for_its_own_sections(pairing):
     predecessors, changes, _ = pairing
-    for accession, sections in {"0005-a": {"10-K/1", "10-K/7"}, "0007-b": {"10-K/1"}}.items():
+    for accession, sections in {"0005-a": {"10-K/1", "10-K/7"}, "0007-b": {"10-K/1", "10-K/7"}}.items():
         assert predecessors[accession] is None
         assert {sid for acc, sid in changes if acc == accession} == sections

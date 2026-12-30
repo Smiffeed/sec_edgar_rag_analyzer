@@ -1,0 +1,27 @@
+version: 2
+
+models:
+  - name: stg_filing_quality
+    description: >
+      One row per Filing that can be compared. status is `failed` when extraction failed (flag extraction_failed in
+      raw.filings.quality_flags), when fewer than the variable min_passed_sections of its scored Sections passed, or, for a
+      10-K, when neither Item 1 nor Item 7 was found; failure_reasons says which. `not extracted` is a Filing with no Section
+      and no extraction_failed flag: it is neither passed nor failed and is left out of the share of failed Filings. All the
+      Section Changes of a failed Filing are Not comparable (stg_section_changes), but it still acts as the Predecessor.
+      The share of failed Filings is tested in dbt/tests/failed_filing_share.sql over all Filings in the database that were
+      extracted or failed, because there is no notion of a run yet: it warns above warn_failed_filings_percent and stops
+      the build above error_failed_filings_percent, before the models that follow. The stop holds only for a full `dbt build` or
+      a selection that includes stg_filing_quality (`dbt build --select stg_filing_quality+`); `dbt run` runs no test, so it
+      never stops, and a `dbt build` of the later models alone does not run this test either.
+    data_tests:
+      - unique:
+          column_name: accession_number
+    columns:
+      - name: accession_number
+        data_tests:
+          - not_null
+      - name: status
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['passed', 'failed', 'not extracted']

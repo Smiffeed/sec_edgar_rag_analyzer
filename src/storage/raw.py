@@ -128,3 +128,13 @@ def replace_sections(
     with conn.transaction():
         conn.execute("DELETE FROM raw.sections WHERE accession_number = %s", (accession_number,))
         _insert(conn, "sections", rows, upsert=False, extra_columns=("code_version",))
+
+
+def set_extraction_failed(conn: psycopg.Connection, accession_number: str, failed: bool) -> None:
+    """Mark a Filing whose extraction failed with the flag `extraction_failed` (a later success removes it); other flags stay."""
+    with conn.transaction():
+        conn.execute(
+            "UPDATE raw.filings SET quality_flags = array_remove(quality_flags, 'extraction_failed') "
+            "|| CASE WHEN %s THEN ARRAY['extraction_failed'] ELSE ARRAY[]::text[] END WHERE accession_number = %s",
+            (failed, accession_number),
+        )

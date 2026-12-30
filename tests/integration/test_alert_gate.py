@@ -121,7 +121,10 @@ def gate(database_url):
         store(score_row("0002-b", ("10-Q", "II", "1"), 0.9, "0002-a"), [passage("added", 100)])
         store(score_row("0002-b", ("10-Q", "I", "3"), 0.9, "0002-a"), [passage("added", 100)])
         # 3: a score made against an older pairing than the one dbt gives now
-        sections += [section_row("0003-a", ("10-K", "1")), section_row("0003-b", ("10-K", "1"))]
+        sections += [
+            section_row("0003-a", ("10-K", "1")), section_row("0003-b", ("10-K", "1")),
+            section_row("0003-a", ("10-K", "7")), section_row("0003-b", ("10-K", "7")),  # a Filing needs two good Sections
+        ]
         store(score_row("0003-b", ("10-K", "1"), 0.9, "0000-old"), [passage("added", 100)])
 
         # 4: input_hash is the hash of the Section text pair. Score rewritten against a new Predecessor (1) or for
