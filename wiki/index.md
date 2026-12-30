@@ -15,3 +15,4 @@
 - [[postgres-dbt-foundation]] — how to start sec-db, create `raw`, run dbt and the integration tests; Section id storage rule (updated 2026-12-30)
 - [[alert-annotation]] — `annotate_alerts` contract: injected LLM client, prompt rules, validation, rejections keep their cost (updated 2026-12-30)
 - [[predecessor-pairing]] — dbt models pairing Filings with Predecessors and giving Not comparable reasons; period convention, duplicates, scored-set seed (updated 2026-12-30)
+- [[alert-annotation]] — budget guard: ledger, cache key, cost estimate, input cap and truncation flag (issue #15, updated 2026-12-30)
