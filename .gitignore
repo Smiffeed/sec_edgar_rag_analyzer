@@ -31,3 +31,8 @@ telemetry.db
 
 # Claude Code agent worktrees
 .claude/worktrees/
+
+# dbt output
+dbt/target/
+dbt/dbt_packages/
+dbt/logs/

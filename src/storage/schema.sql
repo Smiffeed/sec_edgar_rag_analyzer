@@ -1,0 +1,51 @@
+-- The `raw` schema (ADR 0002): Python is its only writer. Rerunnable: every statement is idempotent.
+-- Section ids are text joined with "/" and folded (10-K405 stored as 10-K), e.g. '10-K/1A', '10-Q/II/1A'.
+CREATE EXTENSION IF NOT EXISTS vector;
+CREATE SCHEMA IF NOT EXISTS raw;
+
+CREATE TABLE IF NOT EXISTS raw.filings (
+    accession_number text PRIMARY KEY,
+    cik              bigint      NOT NULL,
+    form             text        NOT NULL,  -- as filed, e.g. 10-K405
+    fiscal_year      integer,
+    fiscal_period    text,
+    filing_date      date        NOT NULL,
+    raw_file_path    text        NOT NULL,
+    file_hash        text        NOT NULL,
+    source_url       text        NOT NULL,
+    fetched_at       timestamptz NOT NULL,
+    quality_flags    text[]      NOT NULL DEFAULT '{}'
+);
+
+CREATE TABLE IF NOT EXISTS raw.sections (
+    accession_number text    NOT NULL,
+    section_id       text    NOT NULL,
+    text             text    NOT NULL,
+    is_pointer       boolean NOT NULL DEFAULT false,
+    word_count       integer NOT NULL,
+    quality_flags    text[]  NOT NULL DEFAULT '{}',
+    PRIMARY KEY (accession_number, section_id)
+);
+
+CREATE TABLE IF NOT EXISTS raw.change_scores (
+    accession_number             text             NOT NULL,
+    section_id                   text             NOT NULL,
+    predecessor_accession_number text             NOT NULL,
+    change_score                 double precision NOT NULL,
+    code_version                 text             NOT NULL,
+    input_hash                   text             NOT NULL,
+    PRIMARY KEY (accession_number, section_id)
+);
+
+CREATE TABLE IF NOT EXISTS raw.passages (
+    accession_number text    NOT NULL,
+    section_id       text    NOT NULL,
+    position         integer NOT NULL,
+    kind             text    NOT NULL CHECK (kind IN ('added', 'removed', 'modified')),
+    current_text     text,
+    predecessor_text text,
+    word_count       integer NOT NULL,
+    code_version     text    NOT NULL,
+    input_hash       text    NOT NULL,
+    PRIMARY KEY (accession_number, section_id, position)
+);

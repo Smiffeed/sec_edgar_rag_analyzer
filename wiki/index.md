@@ -12,3 +12,4 @@
 - [[ingestion-and-backfill]] — company and processing DAGs, SEC throttling, disk cap and backfill stages (updated 2026-12-28)
 - [[data-quality-gates]] — Python flags, dbt decides; failed Sections become Not comparable; what blocks a run (updated 2026-12-28)
 - [[passage-alignment]] — `align_passages` contract, pairing rules, sentence splitting limits and cost (updated 2026-12-30)
+- [[postgres-dbt-foundation]] — how to start sec-db, create `raw`, run dbt and the integration tests; Section id storage rule (updated 2026-12-30)
