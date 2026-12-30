@@ -23,6 +23,7 @@ from src.ingestion.sec import (
     SecClient,
     SecError,
     SecForbidden,
+    SecNotFound,
     document_url,
     submissions_url,
 )
@@ -117,6 +118,21 @@ def main_document(submission: bytes, form: str) -> bytes:
     raise SecError(f"The full submission file holds no {form} document")
 
 
+def _fetch_main(client: SecClient, cik: int, accession: str, primary: str, form: str) -> tuple[str, bytes]:
+    """(address, text) of the main document: the named file, or the full submission when there is no name or the name is a 404."""
+    url = document_url(cik, accession, primary)
+    if primary:
+        try:
+            return url, client.get(url)
+        except SecNotFound:  # some 2000-2001 Filings: `submissions` names a file that does not exist
+            url = document_url(cik, accession, "")
+            try:
+                return url, main_document(client.get(url), form)
+            except SecNotFound as error:
+                raise SecError(f"Neither the main document nor the full submission file exists ({error})") from error
+    return url, main_document(client.get(url), form)
+
+
 def _save(target: Path, document: bytes) -> None:
     """Write to a temporary file of its own, flush it to disk, then rename: no partial or empty document at the final path."""
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -162,14 +178,9 @@ def run_company(
                     result.corrected += 1
                 continue
             try:
-                url = document_url(cik, accession, filing["primaryDocument"])
-                try:  # a document left by a crash before its row: no new request
-                    document = gzip.decompress(target.read_bytes())
-                except (OSError, EOFError):
-                    document = client.get(url)
-                    if not filing["primaryDocument"]:
-                        document = main_document(document, form)
-                    _save(target, document)
+                # A file without its row (crash) is fetched again: it does not say which address it came from.
+                url, document = _fetch_main(client, cik, accession, filing["primaryDocument"], form)
+                _save(target, document)
             except SecError as error:
                 result.failed.append((accession, str(error)))
                 continue

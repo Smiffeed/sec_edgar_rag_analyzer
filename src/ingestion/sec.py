@@ -25,6 +25,10 @@ class SecError(Exception):
     """One request failed for good; the caller can go on with the next Filing."""
 
 
+class SecNotFound(SecError):
+    """SEC answered 404: the address does not exist."""
+
+
 class SecForbidden(Exception):
     """SEC answered 403: stop the whole step."""
 
@@ -117,6 +121,8 @@ class SecClient:
                 return body
             if status == 403:
                 raise SecForbidden(f"SEC answered 403 for {url}: the contact in COMPANY and EMAIL is probably missing or refused")
+            if status == 404:
+                raise SecNotFound(f"{reason} for {url}")
             if status is not None and status != 429 and status < 500:
                 raise SecError(f"{reason} for {url}")
             if attempt == len(RETRY_WAITS):
