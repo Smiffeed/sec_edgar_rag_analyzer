@@ -4,7 +4,7 @@ models:
   - name: stg_section_changes
     description: >
       One row per Section Change of a Filing that can be compared, scored Sections only. A row with a null
-      not_comparable_reason can be scored. A dropped Section has a row under the current Filing.
+      not_comparable_reason can be scored (`python -m src.section_changes score` reads exactly these). A dropped Section has a row under the current Filing.
     data_tests:
       - unique:
           column_name: "accession_number || '/' || section_id"

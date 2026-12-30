@@ -4,3 +4,4 @@ later_item_heading,fail
 no_start_heading,fail
 no_end_heading,fail
 not_located,warn
+lost_text,warn

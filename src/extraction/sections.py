@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
 EDGARTOOLS_VERSION = "6.7.0"  # the pin in pyproject.toml (group `extraction`); a test compares it with the installed one
-CODE_VERSION = f"2+edgartools-{EDGARTOOLS_VERSION}"  # raise the first number when this module changes what it stores
+CODE_VERSION = f"3+edgartools-{EDGARTOOLS_VERSION}"  # raise the first number when this module changes what it stores
 
 # Longest Section, in words, that can be a pointer. Real pointers (IBM 2010 and 2011, Snap-on 2000 and 2001, Medicis 1999) have
 # 24 to 52 words; the shortest Section that holds content next to a reference has 65 (Snap-on 2001 Item 3: an arbitration,
@@ -36,7 +36,7 @@ _PARTS_OF_10Q = {"I", "II"}
 SectionId = tuple[str, ...]
 
 # The flags Python can write in raw.sections.quality_flags; dbt (seed section_quality_flags.csv) says which fail a Section.
-QUALITY_FLAGS = ("duplicate_section_id", "later_item_heading", "no_start_heading", "no_end_heading", "not_located")
+QUALITY_FLAGS = ("duplicate_section_id", "later_item_heading", "no_start_heading", "no_end_heading", "not_located", "lost_text")
 # Characters of the tag-stripped document looked at around a Section found in it: just before its first words (its own Item's
 # heading), just after its last words (the next Item, Part or signature heading). Measured on real Filings, see the wiki.
 START_WINDOW = 120
@@ -54,6 +54,11 @@ _ROOM_BEFORE = 100
 _ROOM_AFTER = 400
 _START_WORDS = 20  # words of the Section's text that count with the window before it: edgartools may keep the heading in the text
 _MAX_PLACES = 10  # places kept for one Section's start or end
+# A Section with fewer words than this share of the document's words between its start and its end has lost text (warning only).
+# Measured on 381 scored Sections of 82 files (about 73 distinct Filings, duplicates included; see the wiki): all but one lie at
+# 0.97 or above (page numbers, repeated headers and table layout cost 0 to 3%), Tetra Tech FY2015 Item 1A (its bold risk
+# headlines are lost) at 0.89. 0.95 sits between.
+LOST_TEXT_MIN_RATIO = 0.95
 
 
 @dataclass(frozen=True)
@@ -261,25 +266,25 @@ def _plain(document: str) -> str:
     return re.sub(rf" ?{_BLOCK}[ {_BLOCK}]*", _BLOCK, re.sub(rf"[^\S{_BLOCK}]+", " ", text)).strip()
 
 
-def _places(squashed: str, text: str) -> tuple[list[int], list[int]]:
+def _places(squashed: str, text: str) -> tuple[list[int], list[int], list[tuple[int, int]]]:
     """Where in the document the first words of `text` start and where its last words end, the ends only if they fit its length.
 
     `squashed` is the plain document with every character that is no letter or digit made a space, so the match ignores
     punctuation, rules and quotes (edgartools and the HTML disagree on them) and keeps the document's positions. Words can
     repeat (a risk factor's last sentence, "None."), so every place is kept and a check passes if any place does. When the
     first words are not found (edgartools glues a heading to its title: "ITEM 7AQUANTITATIVE"), the words after them are
-    looked for and the start is moved back by what was skipped.
+    looked for and the start is moved back by what was skipped. The third result holds each start with the ends found for it.
     """
     words = _WORD.findall(text)
     if not words:
-        return [], []
+        return [], [], []
     length = len(" ".join(text.split()))
     tail = re.compile(" +".join(words[-_SNIPPET_WORDS:]))
     for skip in range(0, len(words), _SKIP_WORDS):
         if skip and len(words) < skip + _SNIPPET_WORDS:
             break
         head = re.compile(" +".join(words[skip:skip + _SNIPPET_WORDS]))
-        starts, ends = [], []
+        starts, ends, spans = [], [], []
         for found in head.finditer(squashed):
             if len(starts) == _MAX_PLACES:
                 break
@@ -288,9 +293,10 @@ def _places(squashed: str, text: str) -> tuple[list[int], list[int]]:
                 ends.append(last.end())
             if len(ends) > before:
                 starts.append(max(0, found.start() - len(" ".join(words[:skip])) - 1))
+                spans += [(starts[-1], end) for end in ends[before:]]
         if starts or skip >= 2 * _SKIP_WORDS:
-            return starts, ends[:_MAX_PLACES * 2]
-    return [], []
+            return starts, ends[:_MAX_PLACES * 2], spans
+    return [], [], []
 
 
 def flag_sections(document: str, form: str, split: Split) -> Split:
@@ -306,7 +312,7 @@ def _flagged(plain: str, squashed: str, form: str, section_id: SectionId, sectio
     flags = list(section.quality_flags)
     if _has_later_heading(section.text, form, section_id):
         flags.append("later_item_heading")
-    starts, ends = _places(squashed, section.text)
+    starts, ends, spans = _places(squashed, section.text)
     if not ends:
         flags.append("not_located")  # only a warning: our search failed, not necessarily the split
     else:
@@ -318,6 +324,11 @@ def _flagged(plain: str, squashed: str, form: str, section_id: SectionId, sectio
             flags.append("no_start_heading")
         if not any(_has_end_heading(plain, end, form, other_titles) for end in ends):
             flags.append("no_end_heading")
+        # shortcut: a Section that lost more than a quarter of its words is not located at its end (the end is searched within
+        # 75% to 125% of its length), so it gets not_located instead; widen the length range if that shows up on real Filings.
+        words = len(_WORD.findall(section.text))
+        if all(words < LOST_TEXT_MIN_RATIO * len(_WORD.findall(plain[start:end])) for start, end in spans):  # any place may be the right one
+            flags.append("lost_text")
     return replace(section, quality_flags=tuple(flags))
 
 

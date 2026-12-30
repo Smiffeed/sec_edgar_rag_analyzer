@@ -37,7 +37,9 @@ CREATE TABLE IF NOT EXISTS raw.sections (
 ALTER TABLE raw.sections ADD COLUMN IF NOT EXISTS code_version text NOT NULL DEFAULT '';
 
 -- Convention: `input_hash` in change_scores and in passages is the hash of the same pair of Section texts
--- (current and Predecessor). dbt counts only the passages whose hash equals the Change Score's.
+-- (current and Predecessor). dbt counts only the passages whose hash equals the Change Score's, and ignores a Change Score
+-- whose hash is not the hash of the texts now in raw.sections (stg_alert_gate computes it in SQL: it must stay equal to
+-- `input_hash` in src/section_changes/common.py).
 CREATE TABLE IF NOT EXISTS raw.change_scores (
     accession_number             text             NOT NULL,
     section_id                   text             NOT NULL,

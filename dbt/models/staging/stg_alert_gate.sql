@@ -1,6 +1,11 @@
 -- One row per Section Change with a current Change Score. passes_alert_gate: can be scored, score at or above
 -- score_threshold, and added + modified words at or above min_changed_words. Only passages with the input_hash of
 -- the current Change Score count: input_hash is the hash of the same pair of Section texts in both raw tables.
+-- A Change Score is current only when it was made for the Predecessor dbt gives now and its input_hash is the hash of the
+-- Section texts now in raw.sections, both sides; otherwise it is stale and has no row (like a score for an older Predecessor).
+-- A row whose text is missing on one side (new or dropped Section) has no hash to compare; it is Not comparable and never passes.
+-- The hash below must stay equal to `input_hash` in src/section_changes/common.py: SHA-256 over each text's 8-byte big-endian
+-- length in bytes followed by its UTF-8 bytes (a test with an emoji and an accented letter fails when they differ).
 with passage_words as (
     select accession_number, section_id, input_hash, sum(word_count) as changed_words
     from {{ source('raw', 'passages') }}
@@ -20,10 +25,23 @@ scored as (
         on score.accession_number = change.accession_number
         and score.section_id = change.section_id
         and score.predecessor_accession_number = change.predecessor_accession_number
+    left join {{ source('raw', 'sections') }} as current_section
+        on current_section.accession_number = change.accession_number
+        and current_section.section_id = change.section_id
+    left join {{ source('raw', 'sections') }} as predecessor_section
+        on predecessor_section.accession_number = change.predecessor_accession_number
+        and predecessor_section.section_id = change.section_id
     left join passage_words
         on passage_words.accession_number = change.accession_number
         and passage_words.section_id = change.section_id
         and passage_words.input_hash = score.input_hash
+    where current_section.text is null
+        or predecessor_section.text is null
+        or score.input_hash = encode(sha256(
+            int8send(octet_length(convert_to(current_section.text, 'UTF8'))::int8) || convert_to(current_section.text, 'UTF8')
+            || int8send(octet_length(convert_to(predecessor_section.text, 'UTF8'))::int8)
+            || convert_to(predecessor_section.text, 'UTF8')
+        ), 'hex')
 )
 
 select

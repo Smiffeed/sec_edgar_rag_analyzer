@@ -13,6 +13,7 @@ pytest.importorskip("psycopg", reason="psycopg is not installed (integration dep
 
 from src.engine.filing_comparison import Filing, compare_filings
 from src.engine.passage_alignment import align_passages
+from src.section_changes.common import input_hash
 from src.storage import raw
 from tests.integration.database import connect_test_database, run_dbt_build
 
@@ -138,6 +139,17 @@ def gate(database_url):
         store(score_row("0004-b", ("10-K", "1A"), 0.9, "0004-a", input_hash="new-text"), [passage("added", 100, "old-text")])
         store(score_row("0004-b", ("10-K", "3"), 0.9, "0004-a"), [passage("added", 100)])
 
+        # The gate ignores a score whose input_hash is not the hash of the texts now stored, so every score that has both texts
+        # gets the real hash; a passage that carried the placeholder of its score gets it too, one with another stays stale.
+        texts = {(r["accession_number"], r["section_id"]): r["text"] for r in sections}
+        for score in score_rows:
+            key = (score["accession_number"], score["section_id"])
+            predecessor_key = (score["predecessor_accession_number"], score["section_id"])
+            if key in texts and predecessor_key in texts:
+                placeholder, score["input_hash"] = score["input_hash"], input_hash(texts[key], texts[predecessor_key])
+                for p in passage_sets[key]:
+                    if p["input_hash"] == placeholder:
+                        p["input_hash"] = score["input_hash"]
         raw.upsert_sections(conn, sections)
         raw.upsert_change_scores(conn, score_rows)
         for (accession, section_id), passages in passage_sets.items():

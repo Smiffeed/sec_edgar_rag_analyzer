@@ -10,7 +10,7 @@
 - [[evaluation-design]] — LLM-made labels, planted changes, 60/60 split, thresholds and what gates CI (updated 2026-12-24)
 - [[change-monitor-screens]] — Watchlist grid as home, side-by-side detail page, what was dropped (updated 2026-12-25)
 - [[ingestion-and-backfill]] — company and processing DAGs, SEC throttling, disk cap and backfill stages (updated 2026-12-28)
-- [[data-quality-gates]] — Python flags, dbt decides; failed Sections become Not comparable; what blocks a run; flags, models, limits and the real-Filing check of issue #34 (updated 2026-12-30)
+- [[data-quality-gates]] — Python flags, dbt decides; failed Sections become Not comparable; what blocks a run; flags, models, limits and the real-Filing check of issue #34; stop rule needs 5 failed Filings and the `lost_text` flag of issue #41 (updated 2026-12-31)
 - [[passage-alignment]] — `align_passages` contract, pairing rules, sentence splitting limits and cost (updated 2026-12-30)
 - [[postgres-dbt-foundation]] — how to start sec-db, create `raw`, run dbt and the integration tests; Section id storage rule (updated 2026-12-30)
 - [[alert-annotation]] — `annotate_alerts` contract: injected LLM client, prompt rules, validation, rejections keep their cost (updated 2026-12-30)
@@ -20,3 +20,4 @@
 - [[filing-download]] — `python -m src.ingestion`: Filing discovery and download, storage layout, settings, the fiscal year/period rule and its check on 11 companies, acceptance time is UTC (issue #32, 2026-12-30)
 - [[production-adapters]] — bge-large embedder, OpenRouter client, Postgres spend ledger, the `live` smoke run and its command; real-pair free results (issue #16, 2026-12-30)
 - [[section-extraction]] — `python -m src.extraction`: edgartools (pinned) behind our wrapper, id rules, pointer rule, failure handling, fixtures (issue #33, 2026-12-30)
+- [[score-and-align]] — `python -m src.section_changes score|align`: input hash, up-to-date rules, code versions, run on the stored IBM and Snap-on Filings with the results table (issue #41, 2026-12-31)
