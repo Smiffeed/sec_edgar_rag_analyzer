@@ -5,10 +5,11 @@ models:
     description: >
       One row per Section Change that has a current Change Score (one made against the Predecessor
       stg_section_changes gives now, and whose input_hash is the hash of the Section texts now in raw.sections, both sides; any
-      other is stale and ignored, so it has no row), with its score, its added + modified words
-      and passes_alert_gate. A row passes when it can be scored, the score is at or above the dbt variable
-      score_threshold and the words are at or above min_changed_words (both inclusive). The gate never changes the
-      score. Words are the sum of raw.passages.word_count (removed passages carry 0); a Section Change with no passages
+      other is stale and ignored, so it has no row), with its score, the score_threshold of its
+      Section id, its changed words and passes_alert_gate. A row passes when it can be scored, the score is at or above the
+      score_threshold of its Section id (seed scored_sections) and the words are at or above the dbt variable min_changed_words
+      (both inclusive). The gate never changes the score. Words are the sum of raw.passages.word_count (added: the words, removed:
+      the words of the Predecessor text, modified: only the words that differ, numbers not counted); a Section Change with no passages
       has 0 words and does not pass, so this does not tell "not aligned yet" from "nothing added". Only passages whose
       input_hash equals the input_hash of the current Change Score count; passages left from an earlier pairing or
       Section text are stale and add 0 words. This relies on the convention that input_hash in raw.change_scores and

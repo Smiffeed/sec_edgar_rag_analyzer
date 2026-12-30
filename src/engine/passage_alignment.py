@@ -4,6 +4,7 @@ Pure text logic: no gate, no status, no I/O. dbt decides which Section Changes r
 Standard library only; the embedder is injected so tests never download a model.
 """
 
+import difflib
 import math
 import re
 from collections import defaultdict, deque
@@ -26,7 +27,11 @@ _ABBREVIATIONS = frozenset(
 _BLANK_LINE = re.compile(r"\n\s*\n")
 # Sentence end, then whitespace, then something that can start a sentence.
 _BOUNDARY = re.compile(r"""([.!?]["')\]\u201d\u2019]*)\s+(?=["'(\[\u201c\u2018]*[A-Z0-9$\u2022])""")
+# A paragraph ending in one of these is finished. A comma or one of these words is not: the sentence goes on after the blank line.
+_END_MARKS = ".!?:;)|\"'\u201d\u2019"
+_OPEN_ENDED = re.compile(r"(?<!;)\s(?:a|an|and|as|at|by|for|from|in|of|on|or|the|to|with)$", re.IGNORECASE)  # "; and" ends a list item
 _DOTTED_INITIALS = re.compile(r"(?:[A-Za-z]\.)+")
+_NOT_LETTER = re.compile(r"[\W\d_]")
 
 
 @dataclass(frozen=True)
@@ -34,13 +39,13 @@ class Passage:
     kind: PassageKind
     current_text: str | None  # None for removed
     predecessor_text: str | None  # None for added
-    word_count: int  # whitespace-separated words of the current text, 0 for removed
+    word_count: int  # changed words: added, its words; removed, the words of the Predecessor text; modified, the words that differ
 
 
 @dataclass(frozen=True)
 class PassageAlignment:
     passages: tuple[Passage, ...]
-    word_count: int  # added + modified words
+    word_count: int  # changed words of all passages
 
 
 def _is_abbreviation(token: str) -> bool:
@@ -48,11 +53,40 @@ def _is_abbreviation(token: str) -> bool:
     return bool(_DOTTED_INITIALS.fullmatch(token)) or token.rstrip(".").lower() in _ABBREVIATIONS
 
 
+def _goes_on(tail: str, after: str) -> bool:
+    """Whether the sentence goes on in the paragraph `after`. `tail` is the last six characters of the text before it (the longest listed word and its space).
+
+    It goes on when that text has no end mark and `after` starts with a lowercase letter, or with a letter or digit after a comma, a "$"
+    or a word that cannot end a sentence (a bullet or "(" after "...; and" starts a list item, not the rest of the sentence).
+    """
+    if tail[-1] in _END_MARKS:
+        return False
+    return after[0].islower() or after[0].isalnum() and (tail[-1] in ",$" or bool(_OPEN_ENDED.search(tail)))
+
+
+def _paragraphs(text: str) -> list[str]:
+    """The blank-line paragraphs, joined where a blank line fell in the middle of a sentence (headings and list items stay apart)."""
+    paragraphs: list[str] = []
+    parts: list[str] = []  # the paragraphs of the sentence being joined, so each is copied once
+    tail = ""
+    for paragraph in filter(None, (p.strip() for p in _BLANK_LINE.split(text))):
+        if parts and _goes_on(tail, paragraph):
+            parts.append(paragraph)
+            tail = (tail + " " + paragraph)[-6:]
+        else:
+            if parts:
+                paragraphs.append(" ".join(parts))
+            parts, tail = [paragraph], paragraph[-6:]
+    if parts:
+        paragraphs.append(" ".join(parts))
+    return paragraphs
+
+
 def split_sentences(text: str) -> list[str]:
     # shortcut: regex splitter, so a sentence ending in an abbreviation ("... in the U.S. The") or in a
     # single letter ("Class B. Each share") stays joined; upgrade if the evaluation shows it matters.
     sentences = []
-    for paragraph in _BLANK_LINE.split(text):
+    for paragraph in _paragraphs(text):
         start = 0
         for match in _BOUNDARY.finditer(paragraph):
             token = paragraph[start : match.end(1)].split()[-1]
@@ -62,6 +96,17 @@ def split_sentences(text: str) -> list[str]:
             start = match.end()
         sentences.append(paragraph[start:])
     return [s.strip() for s in sentences if s.strip()]
+
+
+def _words(text: str) -> list[str]:
+    """The words of a text: whitespace-separated tokens with at least one letter, folded to letters only (digits, case and punctuation dropped)."""
+    return [word for token in text.split() if (word := _NOT_LETTER.sub("", token).casefold())]
+
+
+def _differing_words(current: str, predecessor: str) -> int:
+    """Words that differ between two texts, from a word-by-word comparison; a replaced run counts the longer side."""
+    ops = difflib.SequenceMatcher(None, _words(predecessor), _words(current), autojunk=False).get_opcodes()
+    return sum(max(i2 - i1, j2 - j1) for tag, i1, i2, j1, j2 in ops if tag != "equal")
 
 
 def _key(sentence: str) -> str:
@@ -129,11 +174,11 @@ def align_passages(
 
     passages = []
     for i, sentence in enumerate(unmatched_new):
-        words = len(sentence.split())
         if i in pairs:
-            passages.append(Passage("modified", sentence, unmatched_old[old_indexes[pairs[i]]], words))
+            before = unmatched_old[old_indexes[pairs[i]]]
+            passages.append(Passage("modified", sentence, before, _differing_words(sentence, before)))
         else:
-            passages.append(Passage("added", sentence, None, words))
+            passages.append(Passage("added", sentence, None, len(_words(sentence))))
     paired = {old_indexes[j] for j in pairs.values()}
-    passages += [Passage("removed", None, unmatched_old[j], 0) for j in old_indexes if j not in paired]
+    passages += [Passage("removed", None, unmatched_old[j], len(_words(unmatched_old[j]))) for j in old_indexes if j not in paired]
     return PassageAlignment(tuple(passages), sum(p.word_count for p in passages))

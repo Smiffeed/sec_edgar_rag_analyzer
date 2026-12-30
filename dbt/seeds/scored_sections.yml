@@ -3,13 +3,25 @@ version: 2
 seeds:
   - name: scored_sections
     description: >
-      The Sections that get a Change Score, as stored in raw.sections. Mirrors SCORED_SECTIONS in
-      src/engine/filing_comparison.py; a unit test fails when the two differ.
+      The Sections that get a Change Score, as stored in raw.sections, and the score threshold of each: a Section Change
+      goes to passage alignment and to the alert gate when its Change Score is at or above the threshold of its Section id
+      (inclusive). The one place to change a threshold; the values are placeholders until the evaluation tunes them.
+      After changing a threshold run `dbt build`, never `dbt seed` alone: the seed is replaced on every run (full_refresh), which
+      drops the views that read it, and only a build makes them again.
+      Mirrors SCORED_SECTIONS in src/engine/filing_comparison.py; a unit test fails when the two differ.
     columns:
       - name: section_id
         data_tests:
           - not_null
           - unique
+      - name: score_threshold
+        data_tests:
+          - not_null
+    data_tests:
+      - accepted_values:
+          column_name: "case when score_threshold between 0 and 1 then 'ok' else 'out of range' end"
+          arguments:
+            values: ['ok']
 
   - name: section_quality_flags
     description: >

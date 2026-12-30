@@ -17,3 +17,10 @@ def test_seed_matches_scored_sections():
         for section_id in section_ids
     }
     assert seeded == expected
+
+
+def test_every_section_id_has_a_score_threshold_from_0_to_1():
+    with SEED.open() as f:
+        thresholds = {row["section_id"]: float(row["score_threshold"]) for row in csv.DictReader(f)}
+    assert len(thresholds) == 10
+    assert all(0 <= value <= 1 for value in thresholds.values())

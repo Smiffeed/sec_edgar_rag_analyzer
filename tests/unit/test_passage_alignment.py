@@ -1,6 +1,8 @@
+import time
+
 import pytest
 
-from src.engine.passage_alignment import Passage, align_passages
+from src.engine.passage_alignment import Passage, align_passages, split_sentences
 
 
 class FakeEmbedder:
@@ -94,7 +96,7 @@ def test_identical_texts_have_no_passages_and_never_call_the_embedder():
     assert result.passages == () and embedder.calls == []
 
 
-def test_word_count_is_added_plus_modified_words_of_the_current_text():
+def test_word_count_is_added_words_removed_words_and_only_the_words_that_differ_in_a_modified_passage():
     vectors = {
         "Revenue grew a lot this year.": [1, 0],
         "Revenue rose.": [1, 0.1],
@@ -106,12 +108,69 @@ def test_word_count_is_added_plus_modified_words_of_the_current_text():
         "Revenue rose. Gone sentence.",
         vectors,
     )
-    assert [(p.kind, p.word_count) for p in result.passages] == [
-        ("modified", 6),
-        ("added", 4),
-        ("removed", 0),
-    ]
-    assert result.word_count == 10
+    # "grew a lot this year" replaces "rose": the longer side (5 words) counts
+    assert [(p.kind, p.word_count) for p in result.passages] == [("modified", 5), ("added", 4), ("removed", 2)]
+    assert result.word_count == 11
+
+
+def test_a_modified_passage_where_only_numbers_changed_counts_zero_words():
+    vectors = {"Sales were $1,200 million in 2024 (up 5%).": [1, 0], "Sales were $1,100 million in 2023 (up 3%).": [1, 0]}
+    result, _ = align("Sales were $1,200 million in 2024 (up 5%).", "Sales were $1,100 million in 2023 (up 3%).", vectors)
+    assert [(p.kind, p.word_count) for p in result.passages] == [("modified", 0)]
+    assert result.word_count == 0
+
+
+def test_a_modified_passage_counts_inserted_deleted_and_replaced_words_and_ignores_case_and_punctuation():
+    vectors = {
+        "We MAY lose, a key customer in Europe.": [1, 0],
+        "We may lose a key customer.": [1, 0],
+        "The plan covers five sites.": [0, 1],
+        "The plan covers nine sites in total.": [0, 1],
+    }
+    result, _ = align(
+        "We MAY lose, a key customer in Europe. The plan covers nine sites in total.",
+        "We may lose a key customer. The plan covers five sites.",
+        vectors,
+    )
+    # "in Europe" inserted: 2; "five" -> "nine" replaced: 1, "in total" inserted: 2
+    assert [(p.kind, p.word_count) for p in result.passages] == [("modified", 2), ("modified", 3)]
+
+
+def test_a_modified_passage_counts_the_words_deleted_as_well_as_the_words_inserted():
+    vectors = {"We may lose a key customer.": [1, 0], "We may lose a key customer in Europe.": [1, 0],
+               "The plan covers five big sites.": [0, 1], "The plan covers nine sites.": [0, 1]}
+    result, _ = align("We may lose a key customer. The plan covers nine sites.",
+                      "We may lose a key customer in Europe. The plan covers five big sites.", vectors)
+    # "in Europe" deleted: 2; "five big" replaced by "nine": the longer side, 2
+    assert [(p.kind, p.word_count) for p in result.passages] == [("modified", 2), ("modified", 2)]
+
+
+def test_the_word_comparison_does_not_drop_common_words_as_junk_in_a_long_passage():
+    before = " ".join(["the of"] * 150 + ["alpha beta"] + ["the of"] * 150)
+    after = " ".join(["the of"] * 150 + ["gamma"] + ["the of"] * 150)
+    result, _ = align(after, before, {before: [1, 0], after: [1, 0]})
+    assert [(p.kind, p.word_count) for p in result.passages] == [("modified", 2)]  # two words replaced by one
+
+
+def test_a_word_holds_at_least_one_letter():
+    result, _ = align("Section 7 of 2024 $ 12 (a) 5% - 3", "")
+    assert [p.word_count for p in result.passages] == [3]  # Section, of, a; the figures and marks are not words
+
+
+def test_a_removal_of_25_words_counts_25_words():
+    removed = " ".join(f"Word{chr(97 + i)}" for i in range(25)) + "."
+    result, _ = align("Kept sentence.", f"Kept sentence. {removed}")
+    assert [(p.kind, p.word_count) for p in result.passages] == [("removed", 25)]
+    assert result.word_count == 25
+
+
+def test_a_long_table_line_counts_its_words_not_its_figures():
+    row = "Net sales " + " ".join(f"$ {1000 + i:,} {2000 + i:,} {3000 + i}%" for i in range(3000))
+    changed = row.replace("$ 1,100", "$ 9,999", 1)  # figures only
+    result, _ = align(changed, row, {row: [1, 0], changed: [1, 0]})
+    assert [(p.kind, p.word_count) for p in result.passages] == [("modified", 0)]
+    result, _ = align(row, "", {row: [1, 0]})
+    assert [(p.kind, p.word_count) for p in result.passages] == [("added", 2)]  # "Net", "sales"
 
 
 def test_a_sentence_repeated_now_but_once_before_is_one_unchanged_and_one_added():
@@ -166,7 +225,7 @@ def test_empty_texts():
     assert only_new.word_count == 2 and embedder.calls == []
     only_old, embedder = align("", "One. Two.")
     assert [p.kind for p in only_old.passages] == ["removed", "removed"]
-    assert only_old.word_count == 0 and embedder.calls == []
+    assert only_old.word_count == 2 and embedder.calls == []  # the removed sentences count
 
 
 def test_embedder_must_return_one_vector_per_sentence():
@@ -203,3 +262,43 @@ def test_sentence_splitting(text, sentences):
     result, _ = align(text, "")
     assert [p.current_text for p in result.passages] == sentences
     assert all(isinstance(p, Passage) for p in result.passages)
+
+
+@pytest.mark.parametrize(
+    ("text", "sentences"),
+    [
+        # a blank line in the middle of a sentence: no end mark before it, the sentence goes on after it
+        ("We expect to\n\ncontinue investing in growth. Next.", ["We expect to continue investing in growth.", "Next."]),
+        ("It rose\n\n\xa0 and then fell.\xa0", ["It rose and then fell."]),
+        ("One\n\nsentence\n\nover three paragraphs.", ["One sentence over three paragraphs."]),
+        ("A sentence ends here. And this one\n\ncontinues.", ["A sentence ends here.", "And this one continues."]),
+        # an uppercase word after the break, but the text before cannot end a sentence
+        ("Borrowings under the\n\nRevolving Credit Agreement rose.", ["Borrowings under the Revolving Credit Agreement rose."]),
+        ("Sales for the year ended December 31,\n\n2023 rose.", ["Sales for the year ended December 31, 2023 rose."]),
+        ("A swap on our variable rate $\n\n750\n\nmillion term loan.", ["A swap on our variable rate $ 750 million term loan."]),
+        # headings and list items stay apart from the next paragraph
+        ("Critical Accounting Policies\n\nOur policies follow GAAP.", ["Critical Accounting Policies", "Our policies follow GAAP."]),
+        ("Our risks include:\n\nour ability to grow;\n\nour ability to hire.", ["Our risks include:", "our ability to grow;", "our ability to hire."]),
+        ("\u2022 loss of customers\n\n\u2022 loss of data\n\n(a) a third item", ["\u2022 loss of customers", "\u2022 loss of data", "(a) a third item"]),
+        ("Sales rose.\n\nand fell later.", ["Sales rose.", "and fell later."]),
+        ("\u2022 loss of customers; and\n\n\u2022 loss of data", ["\u2022 loss of customers; and", "\u2022 loss of data"]),
+        ("Debt rose in 2011; and\n\nLong-term debt increased.", ["Debt rose in 2011; and", "Long-term debt increased."]),
+        ("(a) loss of customers, and\n\n(b) loss of data", ["(a) loss of customers, and", "(b) loss of data"]),
+    ],
+)
+def test_a_blank_line_does_not_end_a_sentence_that_goes_on(text, sentences):
+    result, _ = align(text, "")
+    assert [p.current_text for p in result.passages] == sentences
+
+
+def test_a_sentence_with_a_paragraph_break_in_the_middle_is_unchanged_against_the_same_sentence_without_it():
+    result, embedder = align("Sales rose to\n\nthe highest level since 2019.", "Sales rose to the highest level since 2019.")
+    assert result.passages == () and embedder.calls == []
+
+
+def test_splitting_a_long_text_with_many_joined_paragraphs_takes_linear_time():
+    started = time.perf_counter()
+    chained = split_sentences("the Company of\n\n" * 300_000 + "The end.")  # every paragraph joins the next
+    lowercase = split_sentences("word\n\n" * 300_000 + "end.")
+    assert [len(chained), len(lowercase)] == [1, 1]
+    assert time.perf_counter() - started < 20  # about 1 s; the quadratic version took hours on this size
