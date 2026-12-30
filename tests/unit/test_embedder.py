@@ -47,3 +47,5 @@ def test_the_model_is_pinned_loaded_once_and_given_the_texts_as_they_are(fake_li
     assert model.name == "BAAI/bge-large-en-v1.5"
     assert len(model.revision) == 40 and set(model.revision) <= set("0123456789abcdef")
     assert [texts for texts, _ in model.encoded] == [["a", "bb"], ["ccc"]]  # no query prefix
+    # align_passages takes the dot product as the cosine, so the vectors must have unit length
+    assert all(kwargs == {"normalize_embeddings": True} for _, kwargs in model.encoded)
