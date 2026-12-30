@@ -2,13 +2,15 @@
 
 Not part of CI: the `live` marker is deselected by default. The full run pays OpenRouter about $0.001.
 
-    set -a; . ./.env; set +a      # LLM_API_KEY, LLM_MODEL and both prices; never print this file
     TEST_DATABASE_URL=postgresql://USER:PASSWORD@localhost:PORT/test \
-        uv run --group embeddings pytest tests/live -m live -s
+        uv run --env-file .env --group embeddings pytest tests/live -m live -s
 
+`.env` holds LLM_API_KEY, LLM_MODEL, LLM_INPUT_PRICE_PER_MILLION and LLM_OUTPUT_PRICE_PER_MILLION. It is read by
+`uv --env-file`, which runs nothing; a value with a space must be in quotes or the file is not loaded.
 The free half needs no key: `-k "embedder or free"`.
 """
 
+import math
 import os
 import time
 from collections import Counter
@@ -72,12 +74,18 @@ def test_the_whole_path_annotates_one_real_pair_and_records_its_cost():
     from tests.integration.database import connect_test_database
 
     change, alignment = compare_real_pair()
+    real, returned = openrouter_client(settings), []
+
+    def client(prompt):  # keep what the client returned: the engine replaces a missing cost by its estimate
+        returned.append(real(prompt))
+        return returned[-1]
+
     with connect_test_database(database_url) as conn:  # refuses any database not named `test`
         ledger = PostgresLedger(conn)
         before = ledger.spent_usd()
         result = annotate_alerts(
             [SectionChangeInput(change.accession_number, change.section_id, alignment.passages)],
-            openrouter_client(settings),
+            client,
             ledger,
             settings.annotation,
         )
@@ -86,5 +94,8 @@ def test_the_whole_path_annotates_one_real_pair_and_records_its_cost():
         print(f"{type(found).__name__}: {found}")
     print(f"cost ${spent:.6f} (cap ${BUDGET_CAP_USD})")
     assert len(result.alerts) == 1 and not result.rejections
-    assert spent == pytest.approx(result.alerts[0].cost_usd, abs=1e-12)
-    assert 0 < spent <= BUDGET_CAP_USD
+    (response,) = returned
+    assert math.isfinite(response.cost_usd), "the reply carried no usable cost: the ledger holds an estimate"
+    assert spent == pytest.approx(response.cost_usd, abs=1e-12)
+    assert result.alerts[0].cost_usd == response.cost_usd
+    assert 0 <= spent <= BUDGET_CAP_USD

@@ -55,3 +55,6 @@
 
 ## [2026-12-30] ingest | Production adapters
 - Added `wiki/pages/production-adapters.md` (issue #16): embedder, OpenRouter client (cost from `usage.cost`), `raw.llm_results` ledger, smoke run command, real-pair Change Score and passage counts.
+
+## [2026-12-30] ingest | Production adapters review fixes
+- Updated `wiki/pages/production-adapters.md` (PR #36 review): provider price limit and BYOK cost, paid replies without text become Rejections, reply model id checked, key checked, `uv --env-file` smoke command, live test keeps the client cost, end-to-end integration test.
