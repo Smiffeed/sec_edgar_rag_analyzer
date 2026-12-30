@@ -28,3 +28,6 @@
 
 ## [2026-12-30] lint | Wiki pruned
 - Removed text repeated from ADRs and the `filing_comparison.py` docstring in `change-score-definition.md` and `storage-architecture.md`.
+
+## [2026-12-30] ingest | Passage alignment
+- Added `wiki/pages/passage-alignment.md`: entry point, pairing rules, splitting limits, timing.
