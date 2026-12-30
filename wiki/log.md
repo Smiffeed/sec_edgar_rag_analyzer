@@ -75,3 +75,7 @@
 
 ## [2026-12-31] ingest | Score and align
 - Added `wiki/pages/score-and-align.md` (issue #41): the two commands, `input_hash`, up-to-date rules, code versions, the real run on 16 stored IBM and Snap-on Filings (13 Section Changes scored, 3 aligned and passing the gate), times, passages read; updated `data-quality-gates.md` (stop only with at least 5 failed Filings, `lost_text` flag and its measurement over 381 Sections), `section-extraction.md` (code version 3), `alert-gate.md` (pointer).
+
+## [2026-12-31] ingest | Score thresholds per Section id, changed words
+- Updated `wiki/pages/alert-gate.md` (issue #45): one score threshold per Section id in the seed `scored_sections`, starting values, the real run on 176 stored Filings (43 -> 100 Section Changes pass, per Section id and company, 24 passages read), the unstable thresholds, Walmart FY2024 Item 1A
+- Updated `wiki/pages/passage-alignment.md` (changed-word count, blank-line joins with per-company sentence counts and the 40 joins read), `postgres-dbt-foundation.md` (no lock in `apply_schema`), `score-and-align.md`, `evaluation-design.md` (one threshold per Section id instead of one global pair)
