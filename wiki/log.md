@@ -22,3 +22,6 @@
 
 ## [2026-12-28] ingest | Data quality gates
 - Added `wiki/pages/data-quality-gates.md` pointing to the resolved wayfinder ticket.
+
+## [2026-12-30] ingest | Filing comparison entry point
+- Updated `wiki/pages/change-score-definition.md`: entry point, Python/dbt split under ADR 0002, text cleanup rule.

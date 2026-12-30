@@ -46,13 +46,14 @@ jobs:
         run: |
           uv run bandit -r src/ -ll
 
-      # The unit tests: test parsing logic
+      # The unit tests: every test in the tests folder
       - name: Run pytest
         run: |
-          uv run pytest tests/test_parse.py
+          uv run pytest tests
 
   publish-docker:
     needs: build-and-test # Wait for the tests to pass first
+    if: github.event_name == 'push' # Pull requests do not publish the image
     runs-on: ubuntu-latest
 
     # Give the bot permission to upload warehouse
