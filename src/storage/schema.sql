@@ -30,6 +30,8 @@ CREATE TABLE IF NOT EXISTS raw.sections (
     PRIMARY KEY (accession_number, section_id)
 );
 
+-- Convention: `input_hash` in change_scores and in passages is the hash of the same pair of Section texts
+-- (current and Predecessor). dbt counts only the passages whose hash equals the Change Score's.
 CREATE TABLE IF NOT EXISTS raw.change_scores (
     accession_number             text             NOT NULL,
     section_id                   text             NOT NULL,

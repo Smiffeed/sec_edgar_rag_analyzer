@@ -48,19 +48,19 @@ def section_row(accession, section_id, text="some text", pointer=False):
     }
 
 
-def score_row(accession, section_id, score, predecessor):
+def score_row(accession, section_id, score, predecessor, input_hash="h"):
     return {
         "accession_number": accession, "section_id": section_id, "predecessor_accession_number": predecessor,
-        "change_score": score, "code_version": "test", "input_hash": "h",
+        "change_score": score, "code_version": "test", "input_hash": input_hash,
     }
 
 
-def passage(kind, words):
+def passage(kind, words, input_hash="h"):
     text = " ".join(["word"] * words)
     return {
         "kind": kind, "current_text": None if kind == "removed" else text,
         "predecessor_text": None if kind == "added" else "old text",
-        "word_count": 0 if kind == "removed" else words, "code_version": "test", "input_hash": "h",
+        "word_count": 0 if kind == "removed" else words, "code_version": "test", "input_hash": input_hash,
     }
 
 
@@ -94,6 +94,7 @@ def gate(database_url):
             filing_row("0001-a", 1, "10-K", 2022, "FY"), filing_row("0001-b", 1, "10-K", 2023, "FY"),
             filing_row("0002-a", 2, "10-Q", 2022, "Q2"), filing_row("0002-b", 2, "10-Q", 2023, "Q2"),
             filing_row("0003-a", 3, "10-K", 2022, "FY"), filing_row("0003-b", 3, "10-K", 2023, "FY"),
+            filing_row("0004-a", 4, "10-K", 2022, "FY"), filing_row("0004-b", 4, "10-K", 2023, "FY"),
         ])
         score_rows, passage_sets = [], {}
 
@@ -122,6 +123,17 @@ def gate(database_url):
         # 3: a score made against an older pairing than the one dbt gives now
         sections += [section_row("0003-a", ("10-K", "1")), section_row("0003-b", ("10-K", "1"))]
         store(score_row("0003-b", ("10-K", "1"), 0.9, "0000-old"), [passage("added", 100)])
+
+        # 4: input_hash is the hash of the Section text pair. Score rewritten against a new Predecessor (1) or for
+        # changed Section text (1A): the passages still carry the old hash. A dropped Section (3) with a leftover score.
+        sections += [
+            section_row("0004-a", ("10-K", "1")), section_row("0004-b", ("10-K", "1")),
+            section_row("0004-a", ("10-K", "1A")), section_row("0004-b", ("10-K", "1A")),
+            section_row("0004-a", ("10-K", "3")),
+        ]
+        store(score_row("0004-b", ("10-K", "1"), 0.9, "0004-a", input_hash="new-pair"), [passage("added", 100, "old-pair")])
+        store(score_row("0004-b", ("10-K", "1A"), 0.9, "0004-a", input_hash="new-text"), [passage("added", 100, "old-text")])
+        store(score_row("0004-b", ("10-K", "3"), 0.9, "0004-a"), [passage("added", 100)])
 
         raw.upsert_sections(conn, sections)
         raw.upsert_change_scores(conn, score_rows)
@@ -162,7 +174,7 @@ def test_item_3_none_to_see_note_does_not_pass_despite_a_high_score(gate):
 def test_10_q_risk_factors_going_from_no_changes_to_two_new_risk_factors_passes(gate):
     defaults, _, _ = gate
     _, _, change_score, words, ok = defaults[0][("0002-b", "10-Q/II/1A")]
-    assert change_score >= 0.1 and words >= 25 and ok
+    assert change_score >= 0.1 and words == 59 and ok  # 33 + 26 words of the two new risk factors
 
 
 def test_low_score_with_many_changed_words_does_not_pass(gate):
@@ -174,8 +186,8 @@ def test_low_score_with_many_changed_words_does_not_pass(gate):
 def test_not_comparable_section_changes_never_pass(gate):
     for result in gate[:2]:
         gate_rows, to_align = result
-        for key in [("0002-b", "10-Q/II/1"), ("0002-b", "10-Q/I/3")]:  # leftover scores and passages
-            assert gate_rows[key][1] in {"pointer Section", "new Section"}
+        for key in [("0002-b", "10-Q/II/1"), ("0002-b", "10-Q/I/3"), ("0004-b", "10-K/3")]:  # leftover scores
+            assert gate_rows[key][1] in {"pointer Section", "new Section", "dropped Section"}
             assert gate_rows[key][-1] is False
             assert key not in to_align
         assert not [r for r in gate_rows.values() if r[-1] and r[1] is not None]
@@ -205,10 +217,10 @@ def test_only_removed_passages_and_no_passages_count_as_zero_words_and_do_not_pa
 
 def test_the_gate_has_one_row_per_current_score_and_the_alignment_keeps_the_score_threshold_only(gate):
     defaults, _, _ = gate
-    assert len(defaults[0]) == 10  # 1: six, 2: four, 3: none (stale)
+    assert len(defaults[0]) == 13  # 1: six, 2: four, 3: none (stale), 4: three
     assert defaults[1] == {
         ("0001-b", "10-K/1"), ("0001-b", "10-K/1A"), ("0001-b", "10-K/3"), ("0001-b", "10-K/9A"),
-        ("0002-b", "10-Q/I/2"), ("0002-b", "10-Q/II/1A"),
+        ("0002-b", "10-Q/I/2"), ("0002-b", "10-Q/II/1A"), ("0004-b", "10-K/1"), ("0004-b", "10-K/1A"),
     }
 
 
@@ -219,3 +231,11 @@ def test_other_values_through_vars_change_the_results_without_code_changes(gate)
     assert ("0001-b", "10-K/7A") in rerun[1] and ("0001-b", "10-K/7A") not in defaults[1]
     assert not passes(rerun[0], "0001-b", "10-K/9A")  # still no added words
     assert ("0002-b", "10-Q/II/1") not in rerun[1]  # still Not comparable
+
+
+def test_passages_of_another_input_hash_do_not_count(gate):
+    defaults, rerun, _ = gate
+    for gate_rows, _ in (defaults, rerun):
+        for section_id in ("10-K/1", "10-K/1A"):  # new Predecessor / changed Section text, alignment not rerun
+            assert gate_rows[("0004-b", section_id)][-3:] == (0.9, 0, False)
+    assert defaults[1] >= {("0004-b", "10-K/1"), ("0004-b", "10-K/1A")}  # the score threshold still picks them
