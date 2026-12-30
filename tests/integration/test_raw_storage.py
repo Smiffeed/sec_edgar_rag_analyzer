@@ -1,4 +1,5 @@
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
 
@@ -200,6 +201,39 @@ def test_applying_an_up_to_date_schema_takes_no_lock_that_waits_for_a_writer(con
     with psycopg.connect(os.environ["TEST_DATABASE_URL"], options="-c lock_timeout=1000") as other:
         raw.apply_schema(other)  # raises LockNotAvailable when it waits on the writer for a second
     conn.rollback()
+
+
+def test_upgrading_an_older_table_while_an_extraction_writes_does_not_deadlock(conn):
+    """An extraction writes raw.sections, then raw.filings; the upgrade must take its locks in that order."""
+    conn.execute("ALTER TABLE raw.filings DROP COLUMN accepted_at")
+    conn.execute("ALTER TABLE raw.sections DROP COLUMN code_version")
+    conn.commit()
+    conn.execute("SELECT 1")
+    conn.execute("INSERT INTO raw.sections (accession_number, section_id, text, word_count) VALUES ('0001-a', '10-K/1', 'x', 1)")
+
+    def upgrade():
+        with psycopg.connect(os.environ["TEST_DATABASE_URL"]) as other:
+            raw.apply_schema(other)
+
+    with ThreadPoolExecutor(1) as pool:
+        future = pool.submit(upgrade)
+        for _ in range(100):  # wait until the upgrade is blocked behind the writer
+            if conn.execute("SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'").fetchone()[0]:
+                break
+            time.sleep(0.1)
+        time.sleep(1.5)  # longer than deadlock_timeout (1 s): a deadlock would be found and one side cancelled
+        try:
+            conn.execute(  # the extraction goes on to raw.filings (an old table: no accepted_at yet)
+                "INSERT INTO raw.filings (accession_number, cik, form, filing_date, raw_file_path, file_hash, source_url, fetched_at) "
+                "VALUES ('0001-a', 1, '10-K', '2001-12-01', 'x', 'h', 'https://example.com/x', now())"
+            )
+            conn.commit()
+        finally:
+            conn.rollback()  # on a deadlock, release the locks so the upgrade ends instead of hanging the test
+        future.result(timeout=30)
+    columns = {tuple(r) for r in conn.execute(
+        "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'raw'")}
+    assert {("filings", "accepted_at"), ("sections", "code_version")} <= columns
 
 
 def test_an_older_table_still_gets_its_columns(conn):

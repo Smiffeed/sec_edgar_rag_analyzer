@@ -21,17 +21,6 @@ CREATE TABLE IF NOT EXISTS raw.filings (
     quality_flags    text[]      NOT NULL DEFAULT '{}'
 );
 
--- CREATE TABLE IF NOT EXISTS leaves an existing table alone, so a column added later needs its own statement. Only an older
--- table gets it: ALTER TABLE ... ADD COLUMN IF NOT EXISTS locks the table exclusively even when the column exists, and that
--- deadlocked with a running extraction (it holds raw.sections and wants raw.filings, the other way round).
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT FROM information_schema.columns
-                   WHERE table_schema = 'raw' AND table_name = 'filings' AND column_name = 'accepted_at') THEN
-        ALTER TABLE raw.filings ADD COLUMN accepted_at timestamptz;
-    END IF;
-END $$;
-
 CREATE TABLE IF NOT EXISTS raw.sections (
     accession_number text    NOT NULL,
     section_id       text    NOT NULL,
@@ -42,11 +31,23 @@ CREATE TABLE IF NOT EXISTS raw.sections (
     code_version     text    NOT NULL DEFAULT '',  -- the extraction code that split the Filing; '' = unknown
     PRIMARY KEY (accession_number, section_id)
 );
+
+-- CREATE TABLE IF NOT EXISTS leaves an existing table alone, so a column added later needs its own statement. Only an older
+-- table gets it: ALTER TABLE ... ADD COLUMN IF NOT EXISTS locks the table exclusively even when the column exists, and that
+-- deadlocked with a running extraction. Upgrading an old table locks raw.sections before raw.filings, the order of the extraction
+-- (it writes the Sections, then the Filing), so the two cannot wait on each other.
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT FROM information_schema.columns
                    WHERE table_schema = 'raw' AND table_name = 'sections' AND column_name = 'code_version') THEN
         ALTER TABLE raw.sections ADD COLUMN code_version text NOT NULL DEFAULT '';
+    END IF;
+END $$;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM information_schema.columns
+                   WHERE table_schema = 'raw' AND table_name = 'filings' AND column_name = 'accepted_at') THEN
+        ALTER TABLE raw.filings ADD COLUMN accepted_at timestamptz;
     END IF;
 END $$;
 
