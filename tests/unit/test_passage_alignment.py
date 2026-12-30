@@ -1,6 +1,6 @@
 import pytest
 
-from src.engine.passage_alignment import ALIGNMENT_THRESHOLD, Passage, align_passages
+from src.engine.passage_alignment import Passage, align_passages
 
 
 class FakeEmbedder:
@@ -48,7 +48,38 @@ def test_similarity_at_the_threshold_is_modified():
     vectors = {"a b.": [1, 0], "a c.": [1, 0]}
     result, _ = align("a b.", "a c.", vectors, alignment_threshold=1.0)
     assert [p.kind for p in result.passages] == ["modified"]
-    assert ALIGNMENT_THRESHOLD < 1.0
+
+
+def test_identical_non_unit_vectors_match_at_threshold_one():
+    vectors = {"New wording.": [3, 4, 5], "Old wording.": [3, 4, 5]}
+    result, _ = align("New wording.", "Old wording.", vectors, alignment_threshold=1.0)
+    assert [p.kind for p in result.passages] == ["modified"]
+
+
+def test_scaled_equal_vectors_tie_in_sentence_order():
+    vectors = {"A1.": [1, 1, 1], "A2.": [1, 1, 1], "B1.": [3, 3, 3], "B2.": [2, 2, 2]}
+    result, _ = align("A1. A2.", "B1. B2.", vectors)
+    assert kinds(result) == [("modified", "A1.", "B1."), ("modified", "A2.", "B2.")]
+
+
+def test_near_miss_just_below_the_threshold_is_not_modified():
+    vectors = {"New one.": [1, 0], "Old one.": [0.6, 0.8]}  # cosine 0.6
+    result, _ = align("New one.", "Old one.", vectors, alignment_threshold=0.601)
+    assert [p.kind for p in result.passages] == ["added", "removed"]
+    result, _ = align("New one.", "Old one.", vectors, alignment_threshold=0.6)
+    assert [p.kind for p in result.passages] == ["modified"]
+
+
+def test_the_embedder_receives_exactly_the_unmatched_sentences_once():
+    vectors = {"Changed now.": [1, 0], "Changed then.": [1, 0]}
+    _, embedder = align("Same. Changed now.", "Same. Changed then.", vectors)
+    assert embedder.calls == [["Changed now.", "Changed then."]]
+
+
+def test_modified_passage_keeps_original_case_and_spacing_on_both_sides():
+    vectors = {"Sales  GREW\nfast.": [1, 0], "sales rose  Fast.": [1, 0]}
+    result, _ = align("Sales  GREW\nfast.", "sales rose  Fast.", vectors)
+    assert kinds(result) == [("modified", "Sales  GREW\nfast.", "sales rose  Fast.")]
 
 
 def test_whitespace_and_case_only_differences_are_not_changes():
@@ -122,7 +153,7 @@ def test_passages_are_ordered_current_first_then_removed_in_predecessor_order():
     ]
 
 
-def test_zero_vector_never_matches():
+def test_zero_vector_never_matches_at_the_default_threshold():
     vectors = {"Z.": [0, 0], "Y.": [0, 0]}
     result, _ = align("Z.", "Y.", vectors)
     assert [p.kind for p in result.passages] == ["added", "removed"]
@@ -152,6 +183,18 @@ def test_embedder_must_return_one_vector_per_sentence():
             ["Acme Inc. grew in the U.S. Securities markets.", "See No. 5 below."],
         ),
         ("It rose! Did it fall? No change.", ["It rose!", "Did it fall?", "No change."]),
+        (
+            "He said \u201cSales rose.\u201d The board agreed.",
+            ["He said \u201cSales rose.\u201d", "The board agreed."],
+        ),
+        (
+            "Sales rose. \u201cThe board agreed,\u201d he said.",
+            ["Sales rose.", "\u201cThe board agreed,\u201d he said."],
+        ),
+        ("The approx. 5 days passed. Done.", ["The approx. 5 days passed.", "Done."]),
+        ("See Sec. 5 and Reg. S-K. Done.", ["See Sec. 5 and Reg. S-K.", "Done."]),
+        ("Sales rose.\n\u2022 Costs fell.", ["Sales rose.", "\u2022 Costs fell."]),
+        ("Sales rose. (1) Costs fell.", ["Sales rose.", "(1) Costs fell."]),
         ("Heading without period\n\nNext sentence.", ["Heading without period", "Next sentence."]),
         ("This sentence\ncontinues here. Done.", ["This sentence\ncontinues here.", "Done."]),
     ],

@@ -20,11 +20,12 @@ ALIGNMENT_THRESHOLD = 0.8
 # A period after these (or after dotted initials such as "U.S.") does not end a sentence.
 _ABBREVIATIONS = frozenset(
     {"inc", "corp", "co", "ltd", "llc", "lp", "no", "nos", "mr", "mrs", "ms", "dr", "st", "jr", "sr", "vs"}
+    | {"approx", "sec", "reg"}
     | {"jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec"}
 )
 _BLANK_LINE = re.compile(r"\n\s*\n")
 # Sentence end, then whitespace, then something that can start a sentence.
-_BOUNDARY = re.compile(r"""([.!?]["')\]]*)\s+(?=["'(\[]*[A-Z0-9$])""")
+_BOUNDARY = re.compile(r"""([.!?]["')\]\u201d\u2019]*)\s+(?=["'(\[\u201c\u2018]*[A-Z0-9$\u2022])""")
 _DOTTED_INITIALS = re.compile(r"(?:[A-Za-z]\.)+")
 
 
@@ -48,7 +49,8 @@ def _is_abbreviation(token: str) -> bool:
 
 
 def split_sentences(text: str) -> list[str]:
-    # shortcut: regex splitter, so a sentence ending in an abbreviation ("... in the U.S. The") stays joined.
+    # shortcut: regex splitter, so a sentence ending in an abbreviation ("... in the U.S. The") or in a
+    # single letter ("Class B. Each share") stays joined; upgrade if the evaluation shows it matters.
     sentences = []
     for paragraph in _BLANK_LINE.split(text):
         start = 0
@@ -67,6 +69,7 @@ def _key(sentence: str) -> str:
 
 
 def _unit(vector: Sequence[float]) -> list[float]:
+    vector = [float(x) for x in vector]  # plain floats: numpy rows are as fast as lists
     norm = math.sqrt(math.sumprod(vector, vector))
     return [x / norm for x in vector] if norm else [0.0] * len(vector)
 
@@ -80,11 +83,14 @@ def _pair(
         raise ValueError("The embedder must return one vector per sentence")
     units = [_unit(v) for v in vectors]
     old = units[len(current) :]
+    # shortcut: pairing time grows with current x Predecessor unmatched sentences, about 3 s at 500 x 500;
+    # upgrade to a matrix library or a nearest-neighbour index if Sections get much larger.
+    # Rounding makes identical or scaled-equal vectors tie, so ties fall back to sentence order.
     candidates = sorted(
         (-similarity, i, j)
         for i, a in enumerate(units[: len(current)])
         for j, b in enumerate(old)
-        if (similarity := math.sumprod(a, b)) >= threshold
+        if (similarity := round(math.sumprod(a, b), 9)) >= threshold
     )
     pairs: dict[int, int] = {}
     taken: set[int] = set()
