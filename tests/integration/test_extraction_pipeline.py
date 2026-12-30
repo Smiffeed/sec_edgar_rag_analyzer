@@ -1,5 +1,6 @@
 """Stored Filings -> src.extraction -> raw.sections -> dbt -> compare_filings -> raw.change_scores (issue #33)."""
 
+import json
 import shutil
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -50,9 +51,8 @@ def run(conn, database_url, root):
 
 
 # (name, form, period, Predecessor fixture and year, Filing fixture and year, scored Section id -> reason or None when scored)
-# A Section that edgartools splits wrongly is not asserted at all (neither its reason nor its score): the result would mean
-# nothing. See the known-limit tests in tests/unit/test_section_extraction.py.
-WRONG_SPLIT = {"IBM 10-Q": {"II/1"}}  # Part II Item 1 of Q1 2011 holds the Forward Looking text
+# IBM's 10-Q for Q1 2011 is split wrongly in both of its scored Sections (see the known-limit tests in
+# tests/unit/test_section_extraction.py): both fail their quality check, so the Filing fails and nothing is scored.
 PAIRS = [
     ("Henry Schein 10-K", "10-K", "FY", ("hsic-10k-2022.htm.gz", 2022), ("hsic-10k-2023.htm.gz", 2023),
      {"1": None, "1A": None, "3": None, "7": None, "7A": None, "9A": None}),
@@ -62,9 +62,10 @@ PAIRS = [
     ("Snap-on 10-K405 in plain text", "10-K405", "FY", ("snapon-10k405-fy2000.txt.gz", 2000), ("snapon-10k405-fy2001.txt.gz", 2001),
      {"1": None, "3": "pointer Section", "7": "pointer Section"}),
     ("IBM 10-Q", "10-Q", "Q1", ("ibm-10q-2010q1.htm.gz", 2010), ("ibm-10q-2011q1.htm.gz", 2011),
-     {"I/2": None}),
+     {"I/2": "failed quality check", "II/1": "failed quality check"}),
+    # the Predecessor has no Item 2 heading, so one scored Section only and it fails: I/2 is missing from a failed Filing
     ("Snap-on 10-Q in plain text, no Item 2 heading in the Predecessor", "10-Q", "Q1",
-     ("snapon-10q-2000q1.txt.gz", 2000), ("snapon-10q-2001q1.txt.gz", 2001), {"I/2": "new Section", "I/3": None}),
+     ("snapon-10q-2000q1.txt.gz", 2000), ("snapon-10q-2001q1.txt.gz", 2001), {"I/2": "failed quality check", "I/3": None}),
 ]
 
 
@@ -77,7 +78,8 @@ def test_two_stored_filings_reach_a_change_score(conn, database_url, tmp_path, n
     assert run(conn, database_url, tmp_path) == 0
     assert conn.execute("SELECT DISTINCT code_version FROM raw.sections").fetchall() == [(CODE_VERSION,)]
 
-    run_dbt_build(conn)
+    # one Filing of two may fail its quality check here (50%): only the reasons are looked at, not the stop at 20%
+    run_dbt_build(conn, "--vars", json.dumps({"error_failed_filings_percent": 100}))
     paired = {
         section_id: reason for section_id, reason in conn.execute(
             "SELECT section_id, not_comparable_reason FROM staging.stg_section_changes WHERE accession_number = %s "
@@ -85,8 +87,7 @@ def test_two_stored_filings_reach_a_change_score(conn, database_url, tmp_path, n
         )
     }
     prefix = "10-K/" if form != "10-Q" else "10-Q/"
-    ignored = {prefix + section_id for section_id in WRONG_SPLIT.get(name, ())}
-    assert {k: v for k, v in paired.items() if k not in ignored} == {prefix + k: v for k, v in reasons.items()}
+    assert paired == {prefix + k: v for k, v in reasons.items()}
 
     changes = compare_filings(Filing(NEW, form, texts(conn, NEW)), Filing(OLD, form, texts(conn, OLD)))
     raw.upsert_change_scores(conn, [
@@ -94,7 +95,7 @@ def test_two_stored_filings_reach_a_change_score(conn, database_url, tmp_path, n
          "change_score": c.change_score, "code_version": CODE_VERSION, "input_hash": "h"}
         for c in changes
     ])
-    scores = {k: v for k, v in conn.execute("SELECT section_id, change_score FROM raw.change_scores") if k not in ignored}
+    scores = dict(conn.execute("SELECT section_id, change_score FROM raw.change_scores").fetchall())
     scorable = {prefix + section_id for section_id, reason in reasons.items() if reason is None}
     assert scorable <= set(scores)
     assert all(0 <= score <= 1 for score in scores.values())
@@ -109,7 +110,7 @@ def test_a_damaged_and_a_missing_file_are_reported_and_do_not_stop_the_good_ones
     (tmp_path / str(CIK) / "0000000001-22-000001.gz").write_bytes(b"not gzip at all")
     (tmp_path / str(CIK) / "0000000001-22-000002.gz").unlink()
     raw.upsert_filings(conn, [
-        filing_row("0000000001-21-000001", 2021), filing_row("0000000001-22-000001", 2022),
+        filing_row("0000000001-21-000001", 2021), {**filing_row("0000000001-22-000001", 2022), "quality_flags": ["other"]},
         filing_row("0000000001-22-000002", 2022, form="10-Q", period="Q1"), filing_row(NEW, 2023),
     ])
     store(tmp_path, NEW, "hsic-10k-2023.htm.gz")
@@ -124,6 +125,29 @@ def test_a_damaged_and_a_missing_file_are_reported_and_do_not_stop_the_good_ones
     assert "extracted 2" in out
     assert len(section_ids(conn, "0000000001-21-000001")) > 15 and len(section_ids(conn, NEW)) > 15
     assert section_ids(conn, "0000000001-22-000001") == set() == section_ids(conn, "0000000001-22-000002")  # none kept
+    flags = dict(conn.execute("SELECT accession_number, quality_flags FROM raw.filings").fetchall())
+    assert flags["0000000001-22-000001"] == ["other", "extraction_failed"]  # marked, and the flag it had stays
+    assert flags["0000000001-22-000002"] == ["extraction_failed"]
+    assert flags["0000000001-21-000001"] == flags[NEW] == []  # extracted: not marked
+    conn.commit()
+    run_dbt_build(conn, "--vars", json.dumps({"error_failed_filings_percent": 100}))  # 2 of 4 failed here: only the status matters
+    statuses = dict(conn.execute("SELECT accession_number, status FROM staging.stg_filing_quality").fetchall())
+    assert statuses["0000000001-22-000001"] == "failed"  # dbt tells a failed Filing from one not extracted yet
+    assert statuses["0000000001-21-000001"] == statuses[NEW] == "passed"
+    conn.commit()
+
+
+def test_a_later_success_removes_the_extraction_failed_flag_and_keeps_the_others(conn, database_url, tmp_path):
+    raw.upsert_filings(conn, [{**filing_row(OLD, 2022), "quality_flags": ["other"]}])
+    (tmp_path / str(CIK)).mkdir()
+    (tmp_path / str(CIK) / f"{OLD}.gz").write_bytes(b"not gzip at all")
+    assert run(conn, database_url, tmp_path) == 1
+    assert conn.execute("SELECT quality_flags FROM raw.filings").fetchone() == (["other", "extraction_failed"],)
+
+    store(tmp_path, OLD)  # the file is replaced by a good one
+    assert run(conn, database_url, tmp_path) == 0
+    assert conn.execute("SELECT quality_flags FROM raw.filings").fetchone() == (["other"],)
+    assert len(section_ids(conn, OLD)) > 15
 
 
 def test_a_rerun_skips_current_filings_and_a_new_code_version_replaces_every_section(conn, database_url, tmp_path, monkeypatch, capsys):

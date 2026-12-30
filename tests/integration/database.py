@@ -20,8 +20,8 @@ def connect_test_database(url):
     return connection
 
 
-def run_dbt_build(connection, *dbt_args):
-    """Run `dbt build [dbt_args]` against the database `connection` points at, whatever SEC_DB_* holds. Returns its output."""
+def run_dbt(connection, command, *dbt_args):
+    """Run `dbt <command> [dbt_args]` against the database `connection` points at, whatever SEC_DB_* holds; the finished process."""
     info = connection.info
     env = {
         **os.environ,
@@ -29,9 +29,14 @@ def run_dbt_build(connection, *dbt_args):
         "SEC_DB_PASSWORD": info.password or "", "SEC_DB_NAME": info.dbname,
     }
     dbt_dir = Path(__file__).parents[2] / "dbt"
-    result = subprocess.run(
-        [Path(sys.executable).parent / "dbt", "build", "--project-dir", dbt_dir, "--profiles-dir", dbt_dir, *dbt_args],
+    return subprocess.run(
+        [Path(sys.executable).parent / "dbt", "--no-use-colors", command, "--project-dir", dbt_dir, "--profiles-dir", dbt_dir, *dbt_args],
         env=env, capture_output=True, text=True, check=False,
     )
+
+
+def run_dbt_build(connection, *dbt_args):
+    """Run `dbt build [dbt_args]` and require it to succeed. Returns its output."""
+    result = run_dbt(connection, "build", *dbt_args)
     assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-1000:]
     return result.stdout

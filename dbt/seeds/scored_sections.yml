@@ -10,3 +10,19 @@ seeds:
         data_tests:
           - not_null
           - unique
+
+  - name: section_quality_flags
+    description: >
+      What each flag Python writes in raw.sections.quality_flags means: `fail` makes the Section fail its data quality
+      check, `warn` only shows in a warning test. The one place to change that. src/extraction/sections.py lists the
+      flags it can write (QUALITY_FLAGS); a unit test fails when the two differ.
+    columns:
+      - name: flag
+        data_tests:
+          - not_null
+          - unique
+      - name: outcome
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['fail', 'warn']

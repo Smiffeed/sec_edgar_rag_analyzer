@@ -16,3 +16,10 @@ models:
 vars:
   score_threshold: 0.1 # Change Score at or above it: the Section Change goes to passage alignment
   min_changed_words: 25 # added + modified words at or above it, on top of the score threshold: the alert gate
+
+# Data quality limits (issue #34). Override per run with `--vars '{min_section_words: 40}'`.
+  min_section_words: 50 # a Section with fewer words (and more than 0) only warns; an empty Section fails
+  max_length_ratio: 5 # a Section more than this many times longer or shorter than its Predecessor Section only warns
+  min_passed_sections: 2 # a Filing with fewer scored Sections that passed fails
+  warn_failed_filings_percent: 5 # more than this share of failed Filings warns
+  error_failed_filings_percent: 20 # more than this share of failed Filings stops the build before the models that follow

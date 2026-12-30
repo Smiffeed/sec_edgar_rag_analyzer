@@ -1,0 +1,15 @@
+version: 2
+
+models:
+  - name: stg_section_quality
+    description: >
+      One row per scored Section found in raw.sections. passed = no failing flag (the seed section_quality_flags says which
+      flags fail and which only warn) and more than 0 words; a pointer Section can pass. Short Sections and length
+      differences are not here: they only warn, in the tests of dbt/tests.
+    data_tests:
+      - unique:
+          column_name: "accession_number || '/' || section_id"
+    columns:
+      - name: passed
+        data_tests:
+          - not_null

@@ -66,3 +66,6 @@
 
 ## [2026-12-30] ingest | Section extraction review
 - Updated `wiki/pages/section-extraction.md` (PR #39 review): `risk_factors` and `unresolved_staff_comments` mapped, friendly keys only in a 10-K and compared with edgartools' table, known wrong splits as ordinary tests, counts over 31 Filings, Tetra Tech Item 1A loses headlines, IBM Q1 2011 Item 2 cut short.
+
+## [2026-12-30] ingest | Quality checks
+- Updated `wiki/pages/data-quality-gates.md` (issue #34): flags, heading check with its windows and title table, dbt models, limits, warnings and the stop at 20%, counts on 81 real Filings, false rejects and layouts without "Item" headings; touched `section-extraction.md` (code version 2, `extraction_failed`) and `predecessor-pairing.md` (new reason and order).

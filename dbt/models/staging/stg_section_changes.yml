@@ -19,4 +19,4 @@ models:
         data_tests:
           - accepted_values:
               arguments:
-                values: ['no Predecessor', 'new Section', 'dropped Section', 'pointer Section']
+                values: ['no Predecessor', 'failed quality check', 'new Section', 'dropped Section', 'pointer Section']
