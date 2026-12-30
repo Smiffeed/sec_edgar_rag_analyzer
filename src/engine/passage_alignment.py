@@ -53,22 +53,32 @@ def _is_abbreviation(token: str) -> bool:
     return bool(_DOTTED_INITIALS.fullmatch(token)) or token.rstrip(".").lower() in _ABBREVIATIONS
 
 
-def _goes_on(before: str, after: str) -> bool:
-    """Whether the sentence of the paragraph `before` goes on in `after`: no end mark, then a lowercase letter, or a letter or digit after a comma or a word that cannot end a sentence."""
-    if before[-1] in _END_MARKS:
+def _goes_on(tail: str, after: str) -> bool:
+    """Whether the sentence goes on in the paragraph `after`. `tail` is the last six characters of the text before it (the longest listed word and its space).
+
+    It goes on when that text has no end mark and `after` starts with a lowercase letter, or with a letter or digit after a comma, a "$"
+    or a word that cannot end a sentence (a bullet or "(" after "...; and" starts a list item, not the rest of the sentence).
+    """
+    if tail[-1] in _END_MARKS:
         return False
-    # a bullet or "(" after "...; and" starts a list item, not the rest of the sentence
-    return after[0].islower() or after[0].isalnum() and (before[-1] == "," or bool(_OPEN_ENDED.search(before)))
+    return after[0].islower() or after[0].isalnum() and (tail[-1] in ",$" or bool(_OPEN_ENDED.search(tail)))
 
 
 def _paragraphs(text: str) -> list[str]:
     """The blank-line paragraphs, joined where a blank line fell in the middle of a sentence (headings and list items stay apart)."""
     paragraphs: list[str] = []
+    parts: list[str] = []  # the paragraphs of the sentence being joined, so each is copied once
+    tail = ""
     for paragraph in filter(None, (p.strip() for p in _BLANK_LINE.split(text))):
-        if paragraphs and _goes_on(paragraphs[-1], paragraph):
-            paragraphs[-1] += " " + paragraph
+        if parts and _goes_on(tail, paragraph):
+            parts.append(paragraph)
+            tail = (tail + " " + paragraph)[-6:]
         else:
-            paragraphs.append(paragraph)
+            if parts:
+                paragraphs.append(" ".join(parts))
+            parts, tail = [paragraph], paragraph[-6:]
+    if parts:
+        paragraphs.append(" ".join(parts))
     return paragraphs
 
 

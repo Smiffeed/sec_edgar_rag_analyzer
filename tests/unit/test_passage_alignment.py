@@ -1,6 +1,8 @@
+import time
+
 import pytest
 
-from src.engine.passage_alignment import Passage, align_passages
+from src.engine.passage_alignment import Passage, align_passages, split_sentences
 
 
 class FakeEmbedder:
@@ -134,6 +136,22 @@ def test_a_modified_passage_counts_inserted_deleted_and_replaced_words_and_ignor
     assert [(p.kind, p.word_count) for p in result.passages] == [("modified", 2), ("modified", 3)]
 
 
+def test_a_modified_passage_counts_the_words_deleted_as_well_as_the_words_inserted():
+    vectors = {"We may lose a key customer.": [1, 0], "We may lose a key customer in Europe.": [1, 0],
+               "The plan covers five big sites.": [0, 1], "The plan covers nine sites.": [0, 1]}
+    result, _ = align("We may lose a key customer. The plan covers nine sites.",
+                      "We may lose a key customer in Europe. The plan covers five big sites.", vectors)
+    # "in Europe" deleted: 2; "five big" replaced by "nine": the longer side, 2
+    assert [(p.kind, p.word_count) for p in result.passages] == [("modified", 2), ("modified", 2)]
+
+
+def test_the_word_comparison_does_not_drop_common_words_as_junk_in_a_long_passage():
+    before = " ".join(["the of"] * 150 + ["alpha beta"] + ["the of"] * 150)
+    after = " ".join(["the of"] * 150 + ["gamma"] + ["the of"] * 150)
+    result, _ = align(after, before, {before: [1, 0], after: [1, 0]})
+    assert [(p.kind, p.word_count) for p in result.passages] == [("modified", 2)]  # two words replaced by one
+
+
 def test_a_word_holds_at_least_one_letter():
     result, _ = align("Section 7 of 2024 $ 12 (a) 5% - 3", "")
     assert [p.word_count for p in result.passages] == [3]  # Section, of, a; the figures and marks are not words
@@ -257,6 +275,7 @@ def test_sentence_splitting(text, sentences):
         # an uppercase word after the break, but the text before cannot end a sentence
         ("Borrowings under the\n\nRevolving Credit Agreement rose.", ["Borrowings under the Revolving Credit Agreement rose."]),
         ("Sales for the year ended December 31,\n\n2023 rose.", ["Sales for the year ended December 31, 2023 rose."]),
+        ("A swap on our variable rate $\n\n750\n\nmillion term loan.", ["A swap on our variable rate $ 750 million term loan."]),
         # headings and list items stay apart from the next paragraph
         ("Critical Accounting Policies\n\nOur policies follow GAAP.", ["Critical Accounting Policies", "Our policies follow GAAP."]),
         ("Our risks include:\n\nour ability to grow;\n\nour ability to hire.", ["Our risks include:", "our ability to grow;", "our ability to hire."]),
@@ -275,3 +294,11 @@ def test_a_blank_line_does_not_end_a_sentence_that_goes_on(text, sentences):
 def test_a_sentence_with_a_paragraph_break_in_the_middle_is_unchanged_against_the_same_sentence_without_it():
     result, embedder = align("Sales rose to\n\nthe highest level since 2019.", "Sales rose to the highest level since 2019.")
     assert result.passages == () and embedder.calls == []
+
+
+def test_splitting_a_long_text_with_many_joined_paragraphs_takes_linear_time():
+    started = time.perf_counter()
+    chained = split_sentences("the Company of\n\n" * 300_000 + "The end.")  # every paragraph joins the next
+    lowercase = split_sentences("word\n\n" * 300_000 + "end.")
+    assert [len(chained), len(lowercase)] == [1, 1]
+    assert time.perf_counter() - started < 20  # about 1 s; the quadratic version took hours on this size
