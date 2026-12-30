@@ -8,6 +8,7 @@ import pytest
 from src.extraction.sections import (
     CODE_VERSION,
     END_WINDOW,
+    LOST_TEXT_MIN_RATIO,
     QUALITY_FLAGS,
     START_WINDOW,
     _plain,
@@ -35,7 +36,7 @@ def test_the_flags_python_writes_are_the_flags_the_dbt_seed_explains():
 
 
 def test_the_first_number_of_the_code_version_was_raised_because_the_stored_text_changed_meaning():
-    assert int(CODE_VERSION.split("+")[0]) >= 2
+    assert int(CODE_VERSION.split("+")[0]) >= 3  # 3: the flag lost_text
 
 
 # --- a later Item's heading inside a Section -------------------------------------------------------------------------------
@@ -289,6 +290,47 @@ def test_the_two_wrong_sections_of_ibm_q1_2011_fail_and_no_correct_scored_sectio
         ("ibm-10q-2011q1", "10-Q/I/2"): ["no_end_heading"],  # cut short, and has lost its own heading
         ("ibm-10q-2011q1", "10-Q/II/1"): ["no_start_heading"],  # holds the end of Part I Item 2
     }
+
+
+# --- text lost in extraction (the words of the Section against the words of the document between its start and end) -----------
+RISKS = [f"Risk number {n} could harm our business and results of operations in several important ways, see note {n} below." for n in range(40)]
+
+
+def lost(kept):
+    """Flags of a Section made of the paragraphs in `kept` (indexes of RISKS), in a document that holds all 40 of them."""
+    document = doc("Item 1A. Risk Factors", *RISKS, "Item 1B. Unresolved Staff Comments")
+    return one(document, "part_i_item_1a", " ".join(RISKS[n] for n in kept))
+
+
+def test_a_section_that_lost_more_than_a_twentieth_of_its_words_gets_the_warning_flag_lost_text():
+    assert LOST_TEXT_MIN_RATIO == 0.95
+    assert lost([n for n in range(40) if n not in {10, 15, 20, 25, 30}]) == {"lost_text"}  # 5 of 40 paragraphs: 12.5%, like Tetra Tech
+    assert lost([n for n in range(40) if n not in {10, 20, 30}]) == {"lost_text"}  # 7.5%
+
+
+def test_a_section_that_lost_a_few_words_has_no_flag_and_neither_has_one_that_lost_none():
+    assert lost(range(40)) == set()
+    assert lost([n for n in range(40) if n != 20]) == set()  # 2.5%: the page numbers and headers edgartools drops on purpose
+
+
+def test_lost_text_only_warns_in_the_seed():
+    with SEED.open() as f:
+        assert {row["flag"]: row["outcome"] for row in csv.DictReader(f)}["lost_text"] == "warn"
+
+
+def test_tetra_techs_risk_factors_of_fiscal_2015_warn_that_they_lost_their_bold_headlines():
+    """Item 1A of the 10-K FY2015 (edgartools repository, tests/fixtures/heldout_retired) loses 11% of its words; no other scored Section does."""
+    import gzip
+
+    from src.engine.filing_comparison import SCORED_SECTIONS
+    from src.extraction.sections import split_filing
+    from tests.unit.test_section_extraction import FILINGS, needs_edgar
+
+    needs_edgar()
+    split = split_filing(gzip.decompress((FILINGS / "tetratech-10k-fy2015.htm.gz").read_bytes()).decode("utf-8", "replace"), "10-K")
+    scored = SCORED_SECTIONS["10-K"]
+    assert {sid for sid, s in split.sections.items() if sid in scored and "lost_text" in s.quality_flags} == {("10-K", "1A")}
+    assert set(split.sections[("10-K", "1A")].quality_flags) == {"lost_text"}  # a warning: nothing fails it
 
 
 # --- no quadratic time ------------------------------------------------------------------------------------------------------
