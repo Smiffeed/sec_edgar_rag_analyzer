@@ -26,7 +26,7 @@ def run_dbt_build(connection):
     env = {
         **os.environ,
         "SEC_DB_HOST": info.host, "SEC_DB_PORT": str(info.port), "SEC_DB_USER": info.user,
-        "SEC_DB_PASSWORD": info.password, "SEC_DB_NAME": info.dbname,
+        "SEC_DB_PASSWORD": info.password or "", "SEC_DB_NAME": info.dbname,
     }
     dbt_dir = Path(__file__).parents[2] / "dbt"
     result = subprocess.run(

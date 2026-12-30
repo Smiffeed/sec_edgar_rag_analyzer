@@ -73,6 +73,11 @@ FILINGS = [
     filing(9, "c", "10-K", None, "FY", d(2024)),
     # 10: same period as company 6, but another company
     filing(10, "a", "10-K", 2023, "FY", d(2024)),
+    # 11: an unknown fiscal period value: the accepted_values test warns, the build still passes
+    filing(11, "a", "10-Q", 2023, "H1", d(2023, 8)),
+    # 12: a Filing with no Sections, whose Predecessor has some
+    filing(12, "a", "10-K", 2021, "FY", d(2022)),
+    filing(12, "b", "10-K", 2022, "FY", d(2023)),
 ]
 
 SECTIONS = [
@@ -108,6 +113,10 @@ SECTIONS = [
     section("0008-1", ("10-K", "1")),
     section("0008-9", ("10-K", "1")),
     section("0009-a", ("10-Q", "I", "2")),
+    section("0007-a", ("10-K", "3")),  # two years back: must not leak into 0007-b
+    section("0012-a", ("10-K", "1")),
+    section("0012-a", ("10-K", "7A"), pointer=True),
+    section("0012-a", ("10-K", "1C")),
 ]
 
 
@@ -202,10 +211,31 @@ def test_two_originals_for_one_period(pairing):
     assert [k for k in changes if k[0] in {"0008-1", "0008-9"}] == []
     assert changes[("0008-5", "10-K/1")] == (None, "no Predecessor")
     assert changes[("0008-n", "10-K/1")] == ("0008-5", None)
-    assert "WARN" in output  # the dbt test that reports the duplicates is a warning, not an error
+    assert "WARN 1 unique_stg_comparable_filings_comparison_key" in output  # a warning, not an error
 
 
 def test_missing_fiscal_period_or_year_has_no_predecessor(pairing):
     predecessors, changes, _ = pairing
     assert predecessors["0009-a"] is None and predecessors["0009-b"] is None and predecessors["0009-c"] is None
     assert changes[("0009-a", "10-Q/I/2")] == (None, "no Predecessor")
+
+
+def test_unknown_fiscal_period_warns_without_failing_the_build(pairing):
+    predecessors, _, output = pairing
+    assert predecessors["0011-a"] is None  # still a Filing that can be compared
+    assert "WARN 1 accepted_values_stg_filings_fiscal_period" in output
+
+
+def test_filing_without_sections_drops_every_scored_section_of_its_predecessor(pairing):
+    _, changes, _ = pairing
+    assert {k: v for k, v in changes.items() if k[0] == "0012-b"} == {
+        ("0012-b", "10-K/1"): ("0012-a", "dropped Section"),
+        ("0012-b", "10-K/7A"): ("0012-a", "dropped Section"),  # a pointer, but dropped wins
+    }
+
+
+def test_filing_without_predecessor_has_rows_only_for_its_own_sections(pairing):
+    predecessors, changes, _ = pairing
+    for accession, sections in {"0005-a": {"10-K/1", "10-K/7"}, "0007-b": {"10-K/1"}}.items():
+        assert predecessors[accession] is None
+        assert {sid for acc, sid in changes if acc == accession} == sections
