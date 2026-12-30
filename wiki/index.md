@@ -16,7 +16,7 @@
 - [[alert-annotation]] — `annotate_alerts` contract: injected LLM client, prompt rules, validation, rejections keep their cost (updated 2026-12-30)
 - [[predecessor-pairing]] — dbt models pairing Filings with Predecessors and giving Not comparable reasons (now incl. failed quality check); period convention, duplicates, scored-set seed (updated 2026-12-30)
 - [[alert-annotation]] — budget guard: ledger, cache key, cost estimate, input cap and truncation flag (issue #15, updated 2026-12-30)
-- [[alert-gate]] — per-Section-id score thresholds (seed), `min_changed_words`, alert gate models, stale-score rule, zero-passage caveat, starting values and the real run on 176 Filings: 43 -> 100 pass (updated 2026-12-31)
+- [[alert-gate]] — per-Section-id score thresholds (seed), `min_changed_words`, alert gate models, stale-score rule, zero-passage caveat, starting values and the real run on 176 Filings: 43 -> 105 pass (updated 2026-12-31)
 - [[filing-download]] — `python -m src.ingestion`: Filing discovery and download, storage layout, settings, the fiscal year/period rule and its check on 11 companies, acceptance time is UTC (issue #32, 2026-12-30)
 - [[production-adapters]] — bge-large embedder, OpenRouter client, Postgres spend ledger, the `live` smoke run and its command; real-pair free results (issue #16, 2026-12-30)
 - [[section-extraction]] — `python -m src.extraction`: edgartools (pinned) behind our wrapper, id rules, pointer rule, failure handling, fixtures (issue #33, 2026-12-30)
