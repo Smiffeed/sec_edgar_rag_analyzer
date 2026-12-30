@@ -55,8 +55,9 @@ _ROOM_AFTER = 400
 _START_WORDS = 20  # words of the Section's text that count with the window before it: edgartools may keep the heading in the text
 _MAX_PLACES = 10  # places kept for one Section's start or end
 # A Section with fewer words than this share of the document's words between its start and its end has lost text (warning only).
-# Measured on 400 scored Sections of 120 real Filings (see the wiki): all but one lie at 0.97 or above (page numbers, repeated
-# headers and table layout cost 0 to 3%), Tetra Tech FY2015 Item 1A (its bold risk headlines are lost) at 0.89. 0.95 sits between.
+# Measured on 381 scored Sections of 82 files (about 73 distinct Filings, duplicates included; see the wiki): all but one lie at
+# 0.97 or above (page numbers, repeated headers and table layout cost 0 to 3%), Tetra Tech FY2015 Item 1A (its bold risk
+# headlines are lost) at 0.89. 0.95 sits between.
 LOST_TEXT_MIN_RATIO = 0.95
 
 

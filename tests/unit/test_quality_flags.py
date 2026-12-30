@@ -313,6 +313,14 @@ def test_a_section_that_lost_a_few_words_has_no_flag_and_neither_has_one_that_lo
     assert lost([n for n in range(40) if n != 20]) == set()  # 2.5%: the page numbers and headers edgartools drops on purpose
 
 
+def test_the_flag_needs_every_place_to_be_below_the_limit_so_a_repeated_last_sentence_cannot_invent_a_loss():
+    # The last words of the Section come again after its true end, so one place gives a longer span (ratio 0.81) and one the right
+    # span (1.0): only a loss that every place shows is a loss. `any` instead of `all` (or the last place only) flags this one.
+    others = [f"Unrelated paragraph {n} says something else entirely about the offices and the staff of the company." for n in range(6)]
+    document = doc("Item 1A. Risk Factors", *RISKS[:30], *others, RISKS[29], "Item 1B. Unresolved Staff Comments")
+    assert one(document, "part_i_item_1a", " ".join(RISKS[:30])) == set()
+
+
 def test_lost_text_only_warns_in_the_seed():
     with SEED.open() as f:
         assert {row["flag"]: row["outcome"] for row in csv.DictReader(f)}["lost_text"] == "warn"
