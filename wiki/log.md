@@ -40,3 +40,6 @@
 
 ## [2026-12-30] ingest | Predecessor pairing
 - Added `wiki/pages/predecessor-pairing.md` (issue #11): staging models, fiscal period convention, duplicate rule, reason order, scored-set seed.
+
+## [2026-12-30] ingest | Annotation budget guard
+- Extended `wiki/pages/alert-annotation.md` (issue #15): settings, ledger port, cache key, budget check, input cap and truncation flag.
