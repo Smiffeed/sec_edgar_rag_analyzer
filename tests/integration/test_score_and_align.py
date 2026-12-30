@@ -399,6 +399,69 @@ def test_a_lost_connection_ends_the_run_with_its_summary_and_a_non_zero_exit_not
     assert "connection lost" in capsys.readouterr().out
 
 
+def listed(conn):
+    (count,) = conn.execute("SELECT count(*) FROM staging.stg_section_changes WHERE not_comparable_reason IS NULL").fetchone()
+    conn.commit()
+    return count
+
+
+def test_the_summary_after_a_lost_connection_counts_the_section_changes_listed(hand, database_url, monkeypatch, capsys):
+    def lost(*args, **kwargs):
+        raise psycopg.OperationalError("connection lost")
+
+    monkeypatch.setattr(raw, "upsert_change_scores", lost)
+    assert step.main(["score"], {"DATABASE_URL": database_url}) == 1
+    assert capsys.readouterr().out.startswith(f"found {listed(hand)}, scored 0, skipped ")  # not only the ones reached
+
+
+def test_a_missing_staging_schema_gives_one_clear_line_and_exit_1(hand, database_url, capsys):
+    hand.execute("ALTER SCHEMA staging RENAME TO staging_off")
+    hand.commit()
+    try:
+        for command in ("score", "align"):
+            assert step.main([command], {"DATABASE_URL": database_url}) == 1
+            lines = capsys.readouterr().out.splitlines()
+            assert len(lines) == 1 and "python -m src.storage" in lines[0] and "dbt build" in lines[0]
+    finally:
+        hand.execute("ALTER SCHEMA staging_off RENAME TO staging")
+        hand.commit()
+
+
+def test_an_embedder_that_cannot_be_loaded_ends_the_run_at_once_with_one_clear_line_and_exit_1(hand, database_url, monkeypatch, capsys):
+    run_score(database_url)
+    for error in (ImportError("No module named 'sentence_transformers'"), OSError("We couldn't connect to huggingface.co")):
+        calls = []
+
+        def unavailable(sentences, error=error):
+            calls.append(sentences)
+            raise error
+
+        result = run_align(database_url, unavailable)
+        assert len(calls) == 1  # not retried for each Section Change
+        assert [f for f, _ in result.failed] == ["h-b 10-K/1A"]  # the first one needing it; the run ended there
+        assert "embeddings" in result.failed[0][1] and "model cache" in result.failed[0][1]
+        assert (result.found, result.skipped, result.done) == (4, 1, [])  # the Snap-on one is up to date; 7A and 9A were never tried
+        assert not passages(hand, "10-K/1A")
+    monkeypatch.setattr(real_embedder, "embed", unavailable)
+    assert step.main(["align"], {"DATABASE_URL": database_url}) == 1
+    assert "embeddings" in capsys.readouterr().out
+
+
+def test_an_error_while_embedding_one_section_change_does_not_stop_the_others_even_when_it_looks_like_a_load_error(hand, database_url):
+    run_score(database_url)
+    calls = []
+
+    def flaky(sentences):
+        calls.append(sentences)
+        if any("market" in s for s in sentences):
+            raise OSError("disk trouble on this one")  # after the first success the model is known to be loaded
+        return one_hot(sentences)
+
+    result = run_align(database_url, flaky)
+    assert [f for f, _ in result.failed] == ["h-b 10-K/7A"]
+    assert passages(hand, "10-K/1A") and passages(hand, "10-K/9A")
+
+
 def test_an_unknown_command_or_none_is_refused(database_url):
     for argv in ([], ["sum"], ["score", "--all"]):
         with pytest.raises(SystemExit) as stopped:

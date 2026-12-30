@@ -11,6 +11,7 @@ from src.adapters.embedder import MODEL_ID, REVISION
 from src.engine.passage_alignment import ALIGNMENT_THRESHOLD, Embedder, align_passages
 from src.section_changes.common import (
     Result,
+    StopRun,
     input_hash,
     require_autocommit,
     run_each,
@@ -42,6 +43,21 @@ def run(conn: psycopg.Connection, embedder: Embedder) -> Result:
         "WHERE passage.accession_number = change.accession_number AND passage.section_id = change.section_id LIMIT 1) AS stored "
         "ON true ORDER BY change.accession_number, change.section_id"
     ).fetchall()
+    loaded = False  # the model is loaded by the first call, so nothing is loaded when every Section Change is up to date
+
+    def embed(sentences: list[str]):
+        nonlocal loaded
+        try:
+            vectors = embedder(sentences)
+        except (ImportError, OSError) as error:
+            if loaded:
+                raise  # the model works: this is an error of this Section Change only
+            raise StopRun(
+                "cannot load the embedder: install the `embeddings` group (uv run --group embeddings ...) or check the model "
+                f"cache; no Section Change can be aligned ({type(error).__name__}: {str(error)[:150]})"
+            ) from error
+        loaded = True
+        return vectors
 
     def work(row: tuple) -> str | None:
         accession, section_id, predecessor, score_hash, *stored = row
@@ -52,7 +68,7 @@ def run(conn: psycopg.Connection, embedder: Embedder) -> Result:
         version = code_version()
         if stored == [digest, version]:
             return None
-        alignment = align_passages(text, predecessor_text, embedder, alignment_threshold=ALIGNMENT_THRESHOLD)
+        alignment = align_passages(text, predecessor_text, embed, alignment_threshold=ALIGNMENT_THRESHOLD)
         raw.replace_passages(conn, accession, section_tuple(section_id), [
             {"kind": p.kind, "current_text": p.current_text, "predecessor_text": p.predecessor_text,
              "word_count": p.word_count, "code_version": version, "input_hash": digest}

@@ -35,6 +35,10 @@ def section_texts(conn: psycopg.Connection, accession: str, predecessor: str, se
     return rows[accession], rows[predecessor]
 
 
+class StopRun(Exception):
+    """Raised by a step when no later Section Change can work either (the embedder cannot be loaded): the run ends there."""
+
+
 @dataclass
 class Result:
     verb: str  # "scored" or "aligned"
@@ -53,16 +57,20 @@ def run_each(verb: str, section_changes: Iterable[tuple], work: Callable[[tuple]
     """`work(row)` returns a line for what it wrote, or None when the Section Change was up to date; row[:2] is (accession, section id).
 
     A Section Change that fails is reported with its reason and the next one goes on. A lost connection cannot be gone around:
-    it is reported and the run ends there, so the caller can still print the summary.
+    it is reported and the run ends there, so the caller can still print the summary. So does `StopRun`.
     """
     result = Result(verb)
+    section_changes = list(section_changes)
+    result.found = len(section_changes)  # the number listed, also when the run ends early
     for row in section_changes:
-        result.found += 1
         name = f"{row[0]} {row[1]}"
         try:
             line = work(row)
         except LOST_CONNECTION as error:
             result.failed.append((name, f"database connection lost: {type(error).__name__}: {error}"[:300]))
+            break
+        except StopRun as error:
+            result.failed.append((name, str(error)))
             break
         except Exception as error:  # noqa: BLE001  one Section Change must not stop the others, whatever the text work raises
             result.failed.append((name, f"{type(error).__name__}: {error}"[:300]))

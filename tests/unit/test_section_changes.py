@@ -49,3 +49,23 @@ def test_scoring_imports_neither_the_embedder_nor_the_alignment_nor_the_model_li
         "assert not bad, bad"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_a_missing_database_url_and_a_refused_connection_each_give_one_clear_line_and_exit_1(capsys):
+    from src.section_changes.__main__ import main
+
+    assert main(["score"], {}) == 1
+    assert capsys.readouterr().out.splitlines() == ["failed: DATABASE_URL is not set"]
+    assert main(["align"], {"DATABASE_URL": "postgresql://nobody:x@127.0.0.1:1/none?connect_timeout=2"}) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 1 and lines[0].startswith("failed: database connection: ")
+
+
+def test_found_is_the_number_listed_also_when_the_run_ends_early():
+    from src.section_changes.common import LOST_CONNECTION, run_each
+
+    def work(row):
+        raise LOST_CONNECTION[0]("gone")
+
+    result = run_each("scored", [("a", "1"), ("a", "2"), ("a", "3")], work)
+    assert (result.found, result.skipped, len(result.done), len(result.failed)) == (3, 0, 0, 1)
