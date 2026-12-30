@@ -1,3 +1,6 @@
+-- Parallel applies wait here instead of failing on a concurrent CREATE; released at commit.
+SELECT pg_advisory_xact_lock(2300001);
+
 -- The `raw` schema (ADR 0002): Python is its only writer. Rerunnable: every statement is idempotent.
 -- Section ids are text joined with "/" and folded (10-K405 stored as 10-K), e.g. '10-K/1A', '10-Q/II/1A'.
 CREATE EXTENSION IF NOT EXISTS vector;

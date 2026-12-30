@@ -71,6 +71,7 @@ jobs:
 
     env:
       TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/test
+      REQUIRE_TEST_DATABASE: "1" # a skipped integration test fails the job
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/test
       SEC_DB_HOST: localhost
       SEC_DB_PORT: "5432"

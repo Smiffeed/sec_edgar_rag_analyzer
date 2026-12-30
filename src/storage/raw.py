@@ -2,6 +2,9 @@
 
 Rows are dicts keyed by column name. `section_id` is the engine's tuple; it is stored as text
 (folded, joined with "/") by `section_id_text`, so callers never build the text form themselves.
+
+Each writer commits only when the connection has no transaction open. If the caller already has
+one open, the writer joins it and the caller must commit, or the rows are lost.
 """
 
 from collections.abc import Iterable, Mapping
@@ -49,6 +52,8 @@ def _insert(conn: psycopg.Connection, table: str, rows: Iterable[Mapping[str, An
     for row in rows:
         if "section_id" in row:
             row["section_id"] = section_id_text(row["section_id"])
+    # Same key order in every load, so two overlapping loads cannot lock rows in opposite orders.
+    rows.sort(key=lambda row: tuple(row[k] for k in key))
     query = sql.SQL("INSERT INTO raw.{} ({}) VALUES ({})").format(
         sql.Identifier(table),
         sql.SQL(", ").join(map(sql.Identifier, columns)),

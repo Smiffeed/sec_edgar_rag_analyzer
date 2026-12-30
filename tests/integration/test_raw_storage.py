@@ -1,11 +1,14 @@
+import os
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
 
 import pytest
 
-pytest.importorskip("psycopg", reason="psycopg is not installed (integration dependency group)")
+psycopg = pytest.importorskip("psycopg", reason="psycopg is not installed (integration dependency group)")
 
 from src.engine.filing_comparison import Filing, compare_filings
 from src.storage import raw
+from tests.integration.database import connect_test_database
 
 
 def filing_row(accession, form="10-K"):
@@ -100,3 +103,90 @@ def test_a_shorter_passage_rerun_leaves_no_stale_rows(conn):
     assert conn.execute("SELECT section_id, position, kind FROM raw.passages").fetchall() == [
         ("10-Q/II/1A", 0, "modified")
     ]
+
+
+def test_a_load_with_one_bad_row_writes_nothing(conn):
+    bad = {**section_row("a", ("10-K", "1"), "x"), "text": None}  # NOT NULL violation
+    with pytest.raises(psycopg.errors.NotNullViolation):
+        raw.upsert_sections(conn, [section_row("a", ("10-K", "1A"), "x"), bad])
+    conn.rollback()
+    assert conn.execute("SELECT count(*) FROM raw.sections").fetchone() == (0,)
+
+
+def test_a_failed_passage_replace_keeps_the_old_set(conn):
+    acc, sid = "a", ("10-K", "1A")
+    raw.replace_passages(conn, acc, sid, [passage("added", "a", None), passage("removed", None, "b")])
+    with pytest.raises(psycopg.errors.CheckViolation):
+        raw.replace_passages(conn, acc, sid, [passage("added", "c", None), passage("bogus", "d", None)])
+    conn.rollback()
+    assert conn.execute("SELECT position, kind FROM raw.passages ORDER BY position").fetchall() == [
+        (0, "added"), (1, "removed")
+    ]
+
+
+def test_an_empty_passage_replace_clears_the_set(conn):
+    raw.replace_passages(conn, "a", ("10-K", "1A"), [passage("added", "a", None)])
+    raw.replace_passages(conn, "a", ("10-K", "1A"), [])
+    assert conn.execute("SELECT count(*) FROM raw.passages").fetchone() == (0,)
+
+
+def test_a_change_score_of_zero_comes_back_as_exactly_zero(conn):
+    raw.upsert_change_scores(conn, [{
+        "accession_number": "a", "section_id": ("10-K", "1A"), "predecessor_accession_number": "p",
+        "change_score": 0.0, "code_version": "v1", "input_hash": "h",
+    }])
+    (score,) = conn.execute("SELECT change_score FROM raw.change_scores").fetchone()
+    assert score == 0.0
+    assert isinstance(score, float)
+
+
+def test_an_upsert_updates_every_non_key_column(conn):
+    first = filing_row("a")
+    second = {
+        **first, "cik": 1, "form": "10-Q", "fiscal_year": 2002, "fiscal_period": "Q1",
+        "filing_date": date(2002, 5, 1), "raw_file_path": "new.html.gz", "file_hash": "new",
+        "source_url": "https://example.com/new", "fetched_at": datetime(2027, 1, 1, tzinfo=UTC),
+        "quality_flags": ["x"],
+    }
+    first_section = section_row("a", ("10-K", "1A"), "old text")
+    second_section = {**first_section, "text": "new words here", "is_pointer": True, "word_count": 3,
+                      "quality_flags": ["x"]}
+    first_score = {"accession_number": "a", "section_id": ("10-K", "1A"), "predecessor_accession_number": "p",
+                   "change_score": 0.5, "code_version": "v1", "input_hash": "h"}
+    second_score = {**first_score, "predecessor_accession_number": "q", "change_score": 0.7,
+                    "code_version": "v2", "input_hash": "g"}
+    for table, upsert, (old, new) in (
+        ("filings", raw.upsert_filings, (first, second)),
+        ("sections", raw.upsert_sections, (first_section, second_section)),
+        ("change_scores", raw.upsert_change_scores, (first_score, second_score)),
+    ):
+        columns, key = raw.TABLES[table]
+        # the test itself must change every non-key column, or it proves nothing
+        assert {c for c in columns if old[c] != new[c]} == set(columns) - set(key)
+        upsert(conn, [old])
+        upsert(conn, [new])
+        stored = conn.execute(f"SELECT {', '.join(columns)} FROM raw.{table}").fetchall()
+        expected = tuple("10-K/1A" if c == "section_id" else new[c] for c in columns)
+        assert stored == [expected]
+
+
+def test_a_database_not_named_test_is_refused(conn):
+    other = psycopg.conninfo.make_conninfo(os.environ["TEST_DATABASE_URL"], dbname="postgres")
+    with pytest.raises(RuntimeError, match="must be named 'test'"):
+        connect_test_database(other)
+
+
+def test_several_connections_applying_the_schema_at_once_all_succeed(conn):
+    conn.execute("DROP SCHEMA IF EXISTS raw, staging CASCADE")
+    conn.execute("DROP EXTENSION IF EXISTS vector CASCADE")
+    conn.commit()
+    workers = 6
+
+    def apply():
+        with psycopg.connect(os.environ["TEST_DATABASE_URL"]) as other:
+            raw.apply_schema(other)
+
+    with ThreadPoolExecutor(workers) as pool:
+        for future in [pool.submit(apply) for _ in range(workers)]:
+            future.result()
+    assert conn.execute("SELECT count(*) FROM raw.filings").fetchone() == (0,)
