@@ -1,0 +1,17 @@
+version: 2
+
+models:
+  - name: stg_comparable_filings
+    description: Filings that can be compared (10-K, 10-K405 as 10-K, 10-Q), with the form mapped.
+    columns:
+      - name: accession_number
+        data_tests:
+          - not_null
+          - unique
+      - name: comparison_key
+        description: CIK, mapped form, fiscal year and fiscal period; null when the year or period is unknown.
+        data_tests:
+          # Two originals for one period: only the first counts (see stg_filing_predecessors); report the rest.
+          - unique:
+              config:
+                severity: warn

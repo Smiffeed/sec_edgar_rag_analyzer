@@ -1,3 +1,8 @@
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 import psycopg
 
 from src.storage.raw import apply_schema
@@ -13,3 +18,20 @@ def connect_test_database(url):
     connection.execute("DROP SCHEMA IF EXISTS raw, staging CASCADE")
     apply_schema(connection)
     return connection
+
+
+def run_dbt_build(connection):
+    """Run `dbt build` against the database `connection` points at, whatever SEC_DB_* holds. Returns its output."""
+    info = connection.info
+    env = {
+        **os.environ,
+        "SEC_DB_HOST": info.host, "SEC_DB_PORT": str(info.port), "SEC_DB_USER": info.user,
+        "SEC_DB_PASSWORD": info.password, "SEC_DB_NAME": info.dbname,
+    }
+    dbt_dir = Path(__file__).parents[2] / "dbt"
+    result = subprocess.run(
+        [Path(sys.executable).parent / "dbt", "build", "--project-dir", dbt_dir, "--profiles-dir", dbt_dir],
+        env=env, capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-1000:]
+    return result.stdout

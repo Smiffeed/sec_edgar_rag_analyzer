@@ -8,3 +8,11 @@ models:
         data_tests:
           - not_null
           - unique
+      - name: fiscal_period
+        description: "FY, Q1, Q2 or Q3 (the convention for what nothing writes yet); null when unknown."
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['FY', 'Q1', 'Q2', 'Q3']
+              config:
+                severity: warn
