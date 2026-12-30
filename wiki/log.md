@@ -62,4 +62,4 @@
 ## [2026-12-30] ingest | Filing download: 404 on the main document
 - Updated `wiki/pages/filing-download.md` (issue #37): live run result, a 404 on the named main document falls back to the full submission (`source_url` is its address), and a file without a row is now fetched again instead of reused.
 ## [2026-12-30] ingest | Section extraction
-- Added `wiki/pages/section-extraction.md` (issue #33): wrapper, id and pointer rules, no-network check of edgartools, fixtures and how they were trimmed.
+- Added `wiki/pages/section-extraction.md` (issue #33): wrapper, id and pointer rules (limit 58 words, tuned on IBM, Snap-on and Medicis), no-network check of edgartools, fixtures and how they were trimmed, and the check of every scored Section on real Filings (IBM Q1 2011 Part II Item 1 wrong; Snap-on Item 7A missing).

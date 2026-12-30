@@ -14,14 +14,14 @@ from dataclasses import dataclass, field
 EDGARTOOLS_VERSION = "6.7.0"  # the pin in pyproject.toml (group `extraction`); a test compares it with the installed one
 CODE_VERSION = f"1+edgartools-{EDGARTOOLS_VERSION}"  # raise the first number when this module changes what it stores
 
-# Longest Section, in words, that can be a pointer. Tuned on the real pointers checked in
-# tests/unit/test_section_extraction.py (32 to 44 words); 150 leaves room for longer ones, and the false friends (a 10-Q Item 1A with
-# a sentence about the annual report on Form 10-K) are kept out by the reference rule, not by length. Re-tune on IBM 2012.
-POINTER_MAX_WORDS = 150
-# A pointer sends the reader to the annual report to shareholders or to its exhibit (EX-13).
-_REPORT_REFERENCE = re.compile(
-    r"annual\s+report\s+to\s+(?:share|stock|security)\s*(?:holders|owners)|exhibit\s+13|\bex-13\b", re.IGNORECASE
-)
+# Longest Section, in words, that can be a pointer. Real pointers (IBM 2010 and 2011, Snap-on 2000 and 2001, Medicis 1999) have
+# 24 to 52 words; the shortest Section that holds content next to a reference has 65 (Snap-on 2001 Item 3: an arbitration,
+# then "see the Annual Report"). 58 sits between them, with a small margin on both sides: a Section of 53 to 64 words would
+# need a look. Both sides are quoted in tests/unit/test_section_extraction.py.
+POINTER_MAX_WORDS = 58
+# A pointer sends the reader to the annual report (to shareholders) or to its exhibit (EX-13). "Annual Report on Form 10-K"
+# is the Filing itself, not a pointer.
+_REPORT_REFERENCE = re.compile(r"annual\s+report(?!\s+on\s+form)|exhibit\s+13|\bex-13\b", re.IGNORECASE)
 
 # Keys that edgartools gives instead of "part_<part>_item_<item>", checked on real Filings (see the wiki page).
 FRIENDLY_ITEMS = {
@@ -95,9 +95,15 @@ def _found(document: str, form: str) -> list[tuple[str, str | None, str]]:
         return [(key, section.part, section.text()) for key, section in sections.items()]
 
 
+# Some stored documents still wear SGML's <DOCUMENT> ... <TEXT> wrapper, which makes edgartools find no Section in plain text.
+_SGML_WRAPPER = re.compile(r"\s*<DOCUMENT>.*?<TEXT>(.*?)(?:</TEXT>.*)?", re.DOTALL)
+
+
 def split_filing(document: str, form: str) -> Split:
     """The Sections of one Filing; raises ValueError when the form is not a Filing's or nothing was split."""
     form = "10-K" if form == "10-K405" else form
+    if wrapped := _SGML_WRAPPER.fullmatch(document):
+        document = wrapped.group(1)
     split = normalize(_found(document, form), form)
     if not split.sections:
         raise ValueError(f"No Section found (dropped keys: {', '.join(split.dropped) or 'none'})")

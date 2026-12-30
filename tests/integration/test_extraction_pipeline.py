@@ -18,15 +18,14 @@ from tests.integration.database import run_dbt_build
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "filings"
 CIK = 1000228
 OLD, NEW = "0000000001-23-000001", "0000000001-24-000001"  # the 10-Ks of 2022 and 2023, trimmed (not SEC's numbers)
-SCORED = [f"10-K/{item}" for item in ("1", "1A", "3", "7", "7A", "9A")]
 
 
 def filing_row(accession, year, form="10-K", period="FY"):
     return {
         "accession_number": accession, "cik": CIK, "form": form, "fiscal_year": year, "fiscal_period": period,
-        "filing_date": date(year + 1, 2, 28), "accepted_at": None, "raw_file_path": f"{CIK}/{accession}.gz",
-        "file_hash": "h", "source_url": "https://example.com/x", "fetched_at": datetime(2026, 1, 1, tzinfo=UTC),
-        "quality_flags": [],
+        "filing_date": date(year + 1, 2, 28) if period == "FY" else date(year, 5, 1), "accepted_at": None,
+        "raw_file_path": f"{CIK}/{accession}.gz", "file_hash": "h", "source_url": "https://example.com/x",
+        "fetched_at": datetime(2026, 1, 1, tzinfo=UTC), "quality_flags": [],
     }
 
 
@@ -50,30 +49,53 @@ def run(conn, database_url, root):
     return step.main(["--cik", str(CIK)], env={"DATABASE_URL": database_url, "FILINGS_ROOT": str(root)})
 
 
-def test_two_stored_filings_reach_a_change_score(conn, database_url, tmp_path):
-    store(tmp_path, OLD, "hsic-10k-2022.htm.gz")
-    store(tmp_path, NEW, "hsic-10k-2023.htm.gz")
-    raw.upsert_filings(conn, [filing_row(OLD, 2022), filing_row(NEW, 2023)])
+# (name, form, period, Predecessor fixture and year, Filing fixture and year, scored Section id -> reason or None when scored)
+PAIRS = [
+    ("Henry Schein 10-K", "10-K", "FY", ("hsic-10k-2022.htm.gz", 2022), ("hsic-10k-2023.htm.gz", 2023),
+     {"1": None, "1A": None, "3": None, "7": None, "7A": None, "9A": None}),
+    ("IBM 10-K, Items 3, 7 and 7A only point to the annual report", "10-K", "FY",
+     ("ibm-10k-fy2010.htm.gz", 2010), ("ibm-10k-fy2011.htm.gz", 2011),
+     {"1": None, "1A": None, "3": "pointer Section", "7": "pointer Section", "7A": "pointer Section", "9A": None}),
+    ("Snap-on 10-K405 in plain text", "10-K405", "FY", ("snapon-10k405-fy2000.txt.gz", 2000), ("snapon-10k405-fy2001.txt.gz", 2001),
+     {"1": None, "3": "pointer Section", "7": "pointer Section"}),
+    ("IBM 10-Q", "10-Q", "Q1", ("ibm-10q-2010q1.htm.gz", 2010), ("ibm-10q-2011q1.htm.gz", 2011),
+     {"I/2": None, "II/1": None}),
+    ("Snap-on 10-Q in plain text, no Item 2 heading in the Predecessor", "10-Q", "Q1",
+     ("snapon-10q-2000q1.txt.gz", 2000), ("snapon-10q-2001q1.txt.gz", 2001), {"I/2": "new Section", "I/3": None}),
+]
+
+
+@pytest.mark.parametrize(("name", "form", "period", "old", "new", "reasons"), PAIRS, ids=[p[0] for p in PAIRS])
+def test_two_stored_filings_reach_a_change_score(conn, database_url, tmp_path, name, form, period, old, new, reasons):
+    (old_file, old_year), (new_file, new_year) = old, new
+    store(tmp_path, OLD, old_file)
+    store(tmp_path, NEW, new_file)
+    raw.upsert_filings(conn, [filing_row(OLD, old_year, form, period), filing_row(NEW, new_year, form, period)])
     assert run(conn, database_url, tmp_path) == 0
     assert conn.execute("SELECT DISTINCT code_version FROM raw.sections").fetchall() == [(CODE_VERSION,)]
-    assert {"10-K/1C", *SCORED} <= section_ids(conn, NEW) and "10-K/1C" not in section_ids(conn, OLD)
 
     run_dbt_build(conn)
-    paired = conn.execute(
-        "SELECT section_id FROM staging.stg_section_changes WHERE accession_number = %s AND predecessor_accession_number = %s "
-        "AND not_comparable_reason IS NULL ORDER BY 1", (NEW, OLD),
-    ).fetchall()
-    assert [section_id for (section_id,) in paired] == SCORED
+    paired = {
+        section_id: reason for section_id, reason in conn.execute(
+            "SELECT section_id, not_comparable_reason FROM staging.stg_section_changes WHERE accession_number = %s "
+            "AND predecessor_accession_number = %s", (NEW, OLD),
+        )
+    }
+    prefix = "10-K/" if form != "10-Q" else "10-Q/"
+    assert paired == {prefix + section_id: reason for section_id, reason in reasons.items()}
 
-    changes = compare_filings(Filing(NEW, "10-K", texts(conn, NEW)), Filing(OLD, "10-K", texts(conn, OLD)))
+    changes = compare_filings(Filing(NEW, form, texts(conn, NEW)), Filing(OLD, form, texts(conn, OLD)))
     raw.upsert_change_scores(conn, [
         {"accession_number": c.accession_number, "section_id": c.section_id, "predecessor_accession_number": OLD,
          "change_score": c.change_score, "code_version": CODE_VERSION, "input_hash": "h"}
         for c in changes
     ])
     scores = dict(conn.execute("SELECT section_id, change_score FROM raw.change_scores").fetchall())
-    assert sorted(scores) == SCORED
-    assert 0 < scores["10-K/7"] < 1  # MD&A of two different years
+    scorable = {prefix + section_id for section_id, reason in reasons.items() if reason is None}
+    assert scorable <= set(scores)
+    assert all(0 <= score <= 1 for score in scores.values())
+    if name == "Henry Schein 10-K":
+        assert {"10-K/1C"} <= section_ids(conn, NEW) and 0 < scores["10-K/7"] < 1  # 1C is new in 2023, MD&A changed
 
 
 def test_a_damaged_and_a_missing_file_are_reported_and_do_not_stop_the_good_ones(conn, database_url, tmp_path, capsys):
