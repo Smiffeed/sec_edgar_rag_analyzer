@@ -72,3 +72,6 @@
 
 ## [2026-12-30] ingest | Quality checks review
 - Updated `wiki/pages/data-quality-gates.md` (PR #40 review): the later-Item rule, joined Items, one transaction, no quadratic patterns, the stop only for a full `dbt build`, new count over 98 Filings (25 failing Sections, 29 before), known gaps.
+
+## [2026-12-31] ingest | Score and align
+- Added `wiki/pages/score-and-align.md` (issue #41): the two commands, `input_hash`, up-to-date rules, code versions, the real run on 16 stored IBM and Snap-on Filings (13 Section Changes scored, 3 aligned and passing the gate), times, passages read; updated `data-quality-gates.md` (stop only with at least 5 failed Filings, `lost_text` flag and its measurement over 381 Sections), `section-extraction.md` (code version 3), `alert-gate.md` (pointer).
