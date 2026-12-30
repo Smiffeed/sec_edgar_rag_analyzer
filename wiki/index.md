@@ -17,3 +17,4 @@
 - [[predecessor-pairing]] — dbt models pairing Filings with Predecessors and giving Not comparable reasons; period convention, duplicates, scored-set seed (updated 2026-12-30)
 - [[alert-annotation]] — budget guard: ledger, cache key, cost estimate, input cap and truncation flag (issue #15, updated 2026-12-30)
 - [[alert-gate]] — score threshold and alert gate dbt models, `score_threshold` / `min_changed_words` variables, stale-score rule, zero-passage caveat (updated 2026-12-30)
+- [[filing-download]] — `python -m src.ingestion`: Filing discovery and download, storage layout, settings, the fiscal year/period rule and its check on 11 companies, acceptance time is UTC (issue #32, 2026-12-30)

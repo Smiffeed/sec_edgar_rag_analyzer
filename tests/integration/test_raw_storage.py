@@ -14,7 +14,7 @@ from tests.integration.database import connect_test_database
 def filing_row(accession, form="10-K"):
     return {
         "accession_number": accession, "cik": 320193, "form": form, "fiscal_year": 2001,
-        "fiscal_period": "FY", "filing_date": date(2001, 12, 1), "raw_file_path": f"{accession}.html.gz",
+        "fiscal_period": "FY", "filing_date": date(2001, 12, 1), "accepted_at": datetime(2001, 12, 1, 21, 0, tzinfo=UTC), "raw_file_path": f"{accession}.html.gz",
         "file_hash": "abc", "source_url": "https://example.com/x",
         "fetched_at": datetime(2026, 1, 1, tzinfo=UTC), "quality_flags": [],
     }
@@ -144,7 +144,7 @@ def test_an_upsert_updates_every_non_key_column(conn):
     first = filing_row("a")
     second = {
         **first, "cik": 1, "form": "10-Q", "fiscal_year": 2002, "fiscal_period": "Q1",
-        "filing_date": date(2002, 5, 1), "raw_file_path": "new.html.gz", "file_hash": "new",
+        "filing_date": date(2002, 5, 1), "accepted_at": datetime(2002, 5, 1, 13, 0, tzinfo=UTC), "raw_file_path": "new.html.gz", "file_hash": "new",
         "source_url": "https://example.com/new", "fetched_at": datetime(2027, 1, 1, tzinfo=UTC),
         "quality_flags": ["x"],
     }

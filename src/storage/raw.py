@@ -20,7 +20,7 @@ from src.storage.section_id import section_id_text
 TABLES: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "filings": (
         ("accession_number", "cik", "form", "fiscal_year", "fiscal_period", "filing_date",
-         "raw_file_path", "file_hash", "source_url", "fetched_at", "quality_flags"),
+         "accepted_at", "raw_file_path", "file_hash", "source_url", "fetched_at", "quality_flags"),
         ("accession_number",),
     ),
     "sections": (
@@ -73,6 +73,17 @@ def _insert(conn: psycopg.Connection, table: str, rows: Iterable[Mapping[str, An
 def upsert_filings(conn: psycopg.Connection, rows: Iterable[Mapping[str, Any]]) -> None:
     with conn.transaction():
         _insert(conn, "filings", rows, upsert=True)
+
+
+def update_filing_labels(
+    conn: psycopg.Connection, accession_number: str, fiscal_year: int | None, fiscal_period: str | None
+) -> None:
+    """Correct the fiscal year and period of a stored Filing; every other column of its row stays as written."""
+    with conn.transaction():
+        conn.execute(
+            "UPDATE raw.filings SET fiscal_year = %s, fiscal_period = %s WHERE accession_number = %s",
+            (fiscal_year, fiscal_period, accession_number),
+        )
 
 
 def upsert_sections(conn: psycopg.Connection, rows: Iterable[Mapping[str, Any]]) -> None:
