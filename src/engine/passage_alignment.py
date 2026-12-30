@@ -4,6 +4,7 @@ Pure text logic: no gate, no status, no I/O. dbt decides which Section Changes r
 Standard library only; the embedder is injected so tests never download a model.
 """
 
+import difflib
 import math
 import re
 from collections import defaultdict, deque
@@ -27,6 +28,7 @@ _BLANK_LINE = re.compile(r"\n\s*\n")
 # Sentence end, then whitespace, then something that can start a sentence.
 _BOUNDARY = re.compile(r"""([.!?]["')\]\u201d\u2019]*)\s+(?=["'(\[\u201c\u2018]*[A-Z0-9$\u2022])""")
 _DOTTED_INITIALS = re.compile(r"(?:[A-Za-z]\.)+")
+_NOT_LETTER = re.compile(r"[\W\d_]")
 
 
 @dataclass(frozen=True)
@@ -34,13 +36,13 @@ class Passage:
     kind: PassageKind
     current_text: str | None  # None for removed
     predecessor_text: str | None  # None for added
-    word_count: int  # whitespace-separated words of the current text, 0 for removed
+    word_count: int  # changed words: added, its words; removed, the words of the Predecessor text; modified, the words that differ
 
 
 @dataclass(frozen=True)
 class PassageAlignment:
     passages: tuple[Passage, ...]
-    word_count: int  # added + modified words
+    word_count: int  # changed words of all passages
 
 
 def _is_abbreviation(token: str) -> bool:
@@ -62,6 +64,17 @@ def split_sentences(text: str) -> list[str]:
             start = match.end()
         sentences.append(paragraph[start:])
     return [s.strip() for s in sentences if s.strip()]
+
+
+def _words(text: str) -> list[str]:
+    """The words of a text: whitespace-separated tokens with at least one letter, folded to letters only (digits, case and punctuation dropped)."""
+    return [word for token in text.split() if (word := _NOT_LETTER.sub("", token).casefold())]
+
+
+def _differing_words(current: str, predecessor: str) -> int:
+    """Words that differ between two texts, from a word-by-word comparison; a replaced run counts the longer side."""
+    ops = difflib.SequenceMatcher(None, _words(predecessor), _words(current), autojunk=False).get_opcodes()
+    return sum(max(i2 - i1, j2 - j1) for tag, i1, i2, j1, j2 in ops if tag != "equal")
 
 
 def _key(sentence: str) -> str:
@@ -129,11 +142,11 @@ def align_passages(
 
     passages = []
     for i, sentence in enumerate(unmatched_new):
-        words = len(sentence.split())
         if i in pairs:
-            passages.append(Passage("modified", sentence, unmatched_old[old_indexes[pairs[i]]], words))
+            before = unmatched_old[old_indexes[pairs[i]]]
+            passages.append(Passage("modified", sentence, before, _differing_words(sentence, before)))
         else:
-            passages.append(Passage("added", sentence, None, words))
+            passages.append(Passage("added", sentence, None, len(_words(sentence))))
     paired = {old_indexes[j] for j in pairs.values()}
-    passages += [Passage("removed", None, unmatched_old[j], 0) for j in old_indexes if j not in paired]
+    passages += [Passage("removed", None, unmatched_old[j], len(_words(unmatched_old[j]))) for j in old_indexes if j not in paired]
     return PassageAlignment(tuple(passages), sum(p.word_count for p in passages))

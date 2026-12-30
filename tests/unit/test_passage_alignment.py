@@ -94,7 +94,7 @@ def test_identical_texts_have_no_passages_and_never_call_the_embedder():
     assert result.passages == () and embedder.calls == []
 
 
-def test_word_count_is_added_plus_modified_words_of_the_current_text():
+def test_word_count_is_added_words_removed_words_and_only_the_words_that_differ_in_a_modified_passage():
     vectors = {
         "Revenue grew a lot this year.": [1, 0],
         "Revenue rose.": [1, 0.1],
@@ -106,12 +106,53 @@ def test_word_count_is_added_plus_modified_words_of_the_current_text():
         "Revenue rose. Gone sentence.",
         vectors,
     )
-    assert [(p.kind, p.word_count) for p in result.passages] == [
-        ("modified", 6),
-        ("added", 4),
-        ("removed", 0),
-    ]
-    assert result.word_count == 10
+    # "grew a lot this year" replaces "rose": the longer side (5 words) counts
+    assert [(p.kind, p.word_count) for p in result.passages] == [("modified", 5), ("added", 4), ("removed", 2)]
+    assert result.word_count == 11
+
+
+def test_a_modified_passage_where_only_numbers_changed_counts_zero_words():
+    vectors = {"Sales were $1,200 million in 2024 (up 5%).": [1, 0], "Sales were $1,100 million in 2023 (up 3%).": [1, 0]}
+    result, _ = align("Sales were $1,200 million in 2024 (up 5%).", "Sales were $1,100 million in 2023 (up 3%).", vectors)
+    assert [(p.kind, p.word_count) for p in result.passages] == [("modified", 0)]
+    assert result.word_count == 0
+
+
+def test_a_modified_passage_counts_inserted_deleted_and_replaced_words_and_ignores_case_and_punctuation():
+    vectors = {
+        "We MAY lose, a key customer in Europe.": [1, 0],
+        "We may lose a key customer.": [1, 0],
+        "The plan covers five sites.": [0, 1],
+        "The plan covers nine sites in total.": [0, 1],
+    }
+    result, _ = align(
+        "We MAY lose, a key customer in Europe. The plan covers nine sites in total.",
+        "We may lose a key customer. The plan covers five sites.",
+        vectors,
+    )
+    # "in Europe" inserted: 2; "five" -> "nine" replaced: 1, "in total" inserted: 2
+    assert [(p.kind, p.word_count) for p in result.passages] == [("modified", 2), ("modified", 3)]
+
+
+def test_a_word_holds_at_least_one_letter():
+    result, _ = align("Section 7 of 2024 $ 12 (a) 5% - 3", "")
+    assert [p.word_count for p in result.passages] == [3]  # Section, of, a; the figures and marks are not words
+
+
+def test_a_removal_of_25_words_counts_25_words():
+    removed = " ".join(f"Word{chr(97 + i)}" for i in range(25)) + "."
+    result, _ = align("Kept sentence.", f"Kept sentence. {removed}")
+    assert [(p.kind, p.word_count) for p in result.passages] == [("removed", 25)]
+    assert result.word_count == 25
+
+
+def test_a_long_table_line_counts_its_words_not_its_figures():
+    row = "Net sales " + " ".join(f"$ {1000 + i:,} {2000 + i:,} {3000 + i}%" for i in range(3000))
+    changed = row.replace("$ 1,100", "$ 9,999", 1)  # figures only
+    result, _ = align(changed, row, {row: [1, 0], changed: [1, 0]})
+    assert [(p.kind, p.word_count) for p in result.passages] == [("modified", 0)]
+    result, _ = align(row, "", {row: [1, 0]})
+    assert [(p.kind, p.word_count) for p in result.passages] == [("added", 2)]  # "Net", "sales"
 
 
 def test_a_sentence_repeated_now_but_once_before_is_one_unchanged_and_one_added():
@@ -166,7 +207,7 @@ def test_empty_texts():
     assert only_new.word_count == 2 and embedder.calls == []
     only_old, embedder = align("", "One. Two.")
     assert [p.kind for p in only_old.passages] == ["removed", "removed"]
-    assert only_old.word_count == 0 and embedder.calls == []
+    assert only_old.word_count == 2 and embedder.calls == []  # the removed sentences count
 
 
 def test_embedder_must_return_one_vector_per_sentence():

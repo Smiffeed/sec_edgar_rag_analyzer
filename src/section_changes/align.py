@@ -20,7 +20,7 @@ from src.section_changes.common import (
 )
 from src.storage import raw
 
-ALIGN_CODE_VERSION = "1"  # raise by hand when the alignment, or what is stored with it, changes
+ALIGN_CODE_VERSION = "2"  # raise by hand when the alignment, or what is stored with it, changes
 
 
 def code_version() -> str:

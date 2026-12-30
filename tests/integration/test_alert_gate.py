@@ -186,7 +186,7 @@ def passes(gate_rows, accession, section_id):
 def test_item_3_none_to_see_note_does_not_pass_despite_a_high_score(gate):
     defaults, _, (score, passages) = gate
     assert score["change_score"] == 1.0  # real score from compare_filings
-    assert [p["word_count"] for p in passages] == [3, 0]
+    assert [p["word_count"] for p in passages] == [2, 1]  # "See Note" added (12 is a number), "None" removed
     _, _, change_score, words, ok = defaults[0][("0001-b", "10-K/3")]
     assert (change_score, words, ok) == (1.0, 3, False)  # 2 + 1 words
     assert ("0001-b", "10-K/3") in defaults[1]  # still aligned: the score threshold only
@@ -195,7 +195,7 @@ def test_item_3_none_to_see_note_does_not_pass_despite_a_high_score(gate):
 def test_10_q_risk_factors_going_from_no_changes_to_two_new_risk_factors_passes(gate):
     defaults, _, _ = gate
     _, _, change_score, words, ok = defaults[0][("0002-b", "10-Q/II/1A")]
-    assert change_score >= THRESHOLDS["10-Q/II/1A"] and words == 59 and ok  # 33 + 26 words of the two new risk factors
+    assert change_score >= THRESHOLDS["10-Q/II/1A"] and words == 77 and ok  # 33 + 26 added, 18 removed
 
 
 def test_low_score_with_many_changed_words_does_not_pass(gate):
