@@ -192,6 +192,28 @@ def test_several_connections_applying_the_schema_at_once_all_succeed(conn):
     assert conn.execute("SELECT count(*) FROM raw.filings").fetchone() == (0,)
 
 
+def test_applying_an_up_to_date_schema_takes_no_lock_that_waits_for_a_writer(conn):
+    """`python -m src.extraction` holds locks on raw.filings and raw.sections while it writes; a command starting then must not deadlock."""
+    conn.execute("SELECT 1")  # open the transaction, so the writers below join it and do not commit
+    raw.upsert_filings(conn, [filing_row("0001-a")])
+    raw.upsert_sections(conn, [section_row("0001-a", ("10-K", "1"), "some text")])
+    with psycopg.connect(os.environ["TEST_DATABASE_URL"], options="-c lock_timeout=1000") as other:
+        raw.apply_schema(other)  # raises LockNotAvailable when it waits on the writer for a second
+    conn.rollback()
+
+
+def test_an_older_table_still_gets_its_columns(conn):
+    conn.execute("ALTER TABLE raw.filings DROP COLUMN accepted_at")
+    conn.execute("ALTER TABLE raw.sections DROP COLUMN code_version")
+    conn.commit()
+    raw.apply_schema(conn)
+    columns = {("filings", "accepted_at"), ("sections", "code_version")}
+    found = set(conn.execute(
+        "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'raw'"
+    ).fetchall())
+    assert columns <= found
+
+
 def test_extraction_failed_is_set_once_removed_by_a_later_success_and_keeps_the_other_flags(conn):
     row = {
         "accession_number": "0001-a", "cik": 1, "form": "10-K", "fiscal_year": 2022, "fiscal_period": "FY",
