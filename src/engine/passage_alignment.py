@@ -27,6 +27,9 @@ _ABBREVIATIONS = frozenset(
 _BLANK_LINE = re.compile(r"\n\s*\n")
 # Sentence end, then whitespace, then something that can start a sentence.
 _BOUNDARY = re.compile(r"""([.!?]["')\]\u201d\u2019]*)\s+(?=["'(\[\u201c\u2018]*[A-Z0-9$\u2022])""")
+# A paragraph ending in one of these is finished. A comma or one of these words is not: the sentence goes on after the blank line.
+_END_MARKS = ".!?:;)|\"'\u201d\u2019"
+_OPEN_ENDED = re.compile(r"(?<!;)\s(?:a|an|and|as|at|by|for|from|in|of|on|or|the|to|with)$", re.IGNORECASE)  # "; and" ends a list item
 _DOTTED_INITIALS = re.compile(r"(?:[A-Za-z]\.)+")
 _NOT_LETTER = re.compile(r"[\W\d_]")
 
@@ -50,11 +53,30 @@ def _is_abbreviation(token: str) -> bool:
     return bool(_DOTTED_INITIALS.fullmatch(token)) or token.rstrip(".").lower() in _ABBREVIATIONS
 
 
+def _goes_on(before: str, after: str) -> bool:
+    """Whether the sentence of the paragraph `before` goes on in `after`: no end mark, then a lowercase letter, or a letter or digit after a comma or a word that cannot end a sentence."""
+    if before[-1] in _END_MARKS:
+        return False
+    # a bullet or "(" after "...; and" starts a list item, not the rest of the sentence
+    return after[0].islower() or after[0].isalnum() and (before[-1] == "," or bool(_OPEN_ENDED.search(before)))
+
+
+def _paragraphs(text: str) -> list[str]:
+    """The blank-line paragraphs, joined where a blank line fell in the middle of a sentence (headings and list items stay apart)."""
+    paragraphs: list[str] = []
+    for paragraph in filter(None, (p.strip() for p in _BLANK_LINE.split(text))):
+        if paragraphs and _goes_on(paragraphs[-1], paragraph):
+            paragraphs[-1] += " " + paragraph
+        else:
+            paragraphs.append(paragraph)
+    return paragraphs
+
+
 def split_sentences(text: str) -> list[str]:
     # shortcut: regex splitter, so a sentence ending in an abbreviation ("... in the U.S. The") or in a
     # single letter ("Class B. Each share") stays joined; upgrade if the evaluation shows it matters.
     sentences = []
-    for paragraph in _BLANK_LINE.split(text):
+    for paragraph in _paragraphs(text):
         start = 0
         for match in _BOUNDARY.finditer(paragraph):
             token = paragraph[start : match.end(1)].split()[-1]

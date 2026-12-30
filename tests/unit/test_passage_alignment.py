@@ -244,3 +244,34 @@ def test_sentence_splitting(text, sentences):
     result, _ = align(text, "")
     assert [p.current_text for p in result.passages] == sentences
     assert all(isinstance(p, Passage) for p in result.passages)
+
+
+@pytest.mark.parametrize(
+    ("text", "sentences"),
+    [
+        # a blank line in the middle of a sentence: no end mark before it, the sentence goes on after it
+        ("We expect to\n\ncontinue investing in growth. Next.", ["We expect to continue investing in growth.", "Next."]),
+        ("It rose\n\n\xa0 and then fell.\xa0", ["It rose and then fell."]),
+        ("One\n\nsentence\n\nover three paragraphs.", ["One sentence over three paragraphs."]),
+        ("A sentence ends here. And this one\n\ncontinues.", ["A sentence ends here.", "And this one continues."]),
+        # an uppercase word after the break, but the text before cannot end a sentence
+        ("Borrowings under the\n\nRevolving Credit Agreement rose.", ["Borrowings under the Revolving Credit Agreement rose."]),
+        ("Sales for the year ended December 31,\n\n2023 rose.", ["Sales for the year ended December 31, 2023 rose."]),
+        # headings and list items stay apart from the next paragraph
+        ("Critical Accounting Policies\n\nOur policies follow GAAP.", ["Critical Accounting Policies", "Our policies follow GAAP."]),
+        ("Our risks include:\n\nour ability to grow;\n\nour ability to hire.", ["Our risks include:", "our ability to grow;", "our ability to hire."]),
+        ("\u2022 loss of customers\n\n\u2022 loss of data\n\n(a) a third item", ["\u2022 loss of customers", "\u2022 loss of data", "(a) a third item"]),
+        ("Sales rose.\n\nand fell later.", ["Sales rose.", "and fell later."]),
+        ("\u2022 loss of customers; and\n\n\u2022 loss of data", ["\u2022 loss of customers; and", "\u2022 loss of data"]),
+        ("Debt rose in 2011; and\n\nLong-term debt increased.", ["Debt rose in 2011; and", "Long-term debt increased."]),
+        ("(a) loss of customers, and\n\n(b) loss of data", ["(a) loss of customers, and", "(b) loss of data"]),
+    ],
+)
+def test_a_blank_line_does_not_end_a_sentence_that_goes_on(text, sentences):
+    result, _ = align(text, "")
+    assert [p.current_text for p in result.passages] == sentences
+
+
+def test_a_sentence_with_a_paragraph_break_in_the_middle_is_unchanged_against_the_same_sentence_without_it():
+    result, embedder = align("Sales rose to\n\nthe highest level since 2019.", "Sales rose to the highest level since 2019.")
+    assert result.passages == () and embedder.calls == []
