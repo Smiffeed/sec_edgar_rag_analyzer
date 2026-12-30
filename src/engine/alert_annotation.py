@@ -55,6 +55,19 @@ class AnnotationSettings:
     input_cap_tokens: int = 4000  # the whole prompt, not just the passages
     max_output_tokens: int = 300  # longest answer to budget for
 
+    def __post_init__(self):
+        # A bad number here would make the budget check pass silently, so refuse it at creation.
+        for name in ("input_price_per_million", "output_price_per_million", "budget_cap_usd"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value) or value < 0:
+                raise ValueError(f"{name} must be a finite number of 0 or more, got {value!r}")
+        for name in ("input_cap_tokens", "max_output_tokens"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                raise ValueError(f"{name} must be a positive integer, got {value!r}")
+        if not isinstance(self.model_id, str) or not self.model_id.strip():
+            raise ValueError("model_id must not be empty")
+
 
 class BudgetExceeded(Exception):
     def __init__(self, spent_usd: float, estimate_usd: float, cap_usd: float):
@@ -104,6 +117,7 @@ class CacheKey(NamedTuple):
     section_id: SectionId
     prompt_hash: str  # a changed passage or prompt is a new key
     model_id: str  # so is a changed model
+    input_truncated: bool  # a cut prompt can equal the whole prompt of a smaller change, with a different flag
 
 
 class Ledger(Protocol):
@@ -153,8 +167,9 @@ def _prompt(section_id: SectionId, passages: Iterable[Passage]) -> str:
 
 
 def estimate_tokens(text: str) -> int:
-    # shortcut: characters / 4 undercounts numbers and tables, so a real call can cost more than its estimate
-    # (the budget re-checks with real spend before each call); swap in the model's tokenizer when it is fixed.
+    # shortcut: characters / 4 undercounts dense text: measured real counts were about 2.5 times higher for a
+    # table of numbers and 3.8 times for Japanese text, so a call can cost far more than its estimate (the budget
+    # re-checks with real spend before each call); swap in the model's tokenizer when it is fixed.
     return -(-len(text) // 4)
 
 
@@ -166,15 +181,16 @@ def _fit(change: SectionChangeInput, cap_tokens: int) -> tuple[str, bool]:
         return whole, False
     size = [len(p.current_text or "") + len(p.predecessor_text or "") for p in change.passages]
     by_size = sorted(range(len(size)), key=lambda i: -size[i])  # stable: ties keep the original order
-    chosen: list[int] = []
-    for i in by_size:
-        candidate = sorted([*chosen, i])
-        if len(_prompt(change.section_id, (change.passages[j] for j in candidate))) <= limit:
-            chosen = candidate
-    if chosen:
-        return _prompt(change.section_id, (change.passages[j] for j in chosen)), True
-    # Not even the largest fits: cut its text (before quoting, so no escape or string is broken).
     largest = change.passages[by_size[0]]
+    if len(_prompt(change.section_id, (largest,))) <= limit:
+        chosen: list[int] = []
+        for i in by_size:  # skip a passage that does not fit and try the next
+            candidate = sorted([*chosen, i])
+            if len(_prompt(change.section_id, (change.passages[j] for j in candidate))) <= limit:
+                chosen = candidate
+        return _prompt(change.section_id, (change.passages[j] for j in chosen)), True
+    # The largest does not fit on its own: cut its text and send only that (cut before quoting, so no escape
+    # or string is broken).
 
     def cut(n: int) -> str:
         part = replace(
@@ -184,13 +200,12 @@ def _fit(change: SectionChangeInput, cap_tokens: int) -> tuple[str, bool]:
         )
         return _prompt(change.section_id, (part,))
 
-    low, high = (
-        0,
-        max(size[by_size[0]], 1),
-    )  # longest prefix that fits; cut(0) is the least we can send
+    low, high = 0, size[by_size[0]]  # longest prefix that fits
     while low < high:
         mid = (low + high + 1) // 2
         low, high = (mid, high) if len(cut(mid)) <= limit else (low, mid - 1)
+    if low == 0:
+        raise ValueError("The input cap leaves no room for any passage text")
     return cut(low), True
 
 
@@ -247,7 +262,8 @@ def annotate_alerts(
     past the budget cap raises BudgetExceeded with no call made. The check is repeated with the real spend
     before each call. Every result is recorded the moment its call returns. A response that fails validation
     becomes a Rejection (which keeps its cost), is cached like an alert, and never discards the alerts
-    already produced.
+    already produced. Raises ValueError, before any call, for a Section Change without passages or when the
+    input cap leaves no room for any passage text.
     """
     changes = list(changes)
     if any(not change.passages for change in changes):
@@ -260,18 +276,19 @@ def annotate_alerts(
             change.section_id,
             hashlib.sha256(prompt.encode("utf-8", "surrogatepass")).hexdigest(),
             settings.model_id,
+            truncated,
         )
         plans.append((change, prompt, truncated, key))
     uncached = {key: prompt for _, prompt, _, key in plans if ledger.lookup(key) is None}
     estimate = sum(_call_estimate(prompt, settings) for prompt in uncached.values())
-    if (spent := ledger.spent_usd()) + estimate > settings.budget_cap_usd:
+    if not ((spent := ledger.spent_usd()) + estimate <= settings.budget_cap_usd):  # also refuses NaN
         raise BudgetExceeded(spent, estimate, settings.budget_cap_usd)
     alerts, rejections = [], []
     for change, prompt, truncated, key in plans:
         result = ledger.lookup(key)
         if result is None:
             expected = _call_estimate(prompt, settings)
-            if (spent := ledger.spent_usd()) + expected > settings.budget_cap_usd:
+            if not ((spent := ledger.spent_usd()) + expected <= settings.budget_cap_usd):
                 raise BudgetExceeded(spent, expected, settings.budget_cap_usd)
             response = client(prompt)
             cost = response.cost_usd

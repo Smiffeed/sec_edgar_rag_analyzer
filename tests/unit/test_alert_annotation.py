@@ -517,3 +517,104 @@ def test_the_truncation_flag_is_kept_in_the_cached_copy():
     client = FakeClient()
     again = annotate(changes, client, ledger, config)
     assert first.alerts[0].input_truncated is True and again == first and client.prompts == []
+
+
+def test_a_largest_passage_that_does_not_fit_is_cut_and_sent_instead_of_smaller_whole_ones():
+    huge, tiny = Passage("added", "H" * 50000, None, 1), Passage("added", "tiny change", None, 2)
+    client = FakeClient()
+    result = annotate([change(passages=(huge, tiny))], client, config=settings(input_cap_tokens=600))
+    (prompt,) = client.prompts
+    assert estimate_tokens(prompt) <= 600 and "tiny change" not in prompt
+    assert prompt.count("H" * 1000) == 1 and result.alerts[0].input_truncated is True
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"input_price_per_million": math.nan},
+        {"output_price_per_million": math.nan},
+        {"input_price_per_million": math.inf},
+        {"output_price_per_million": -math.inf},
+        {"input_price_per_million": -0.01},
+        {"output_price_per_million": -1},
+        {"input_price_per_million": "1"},
+        {"output_price_per_million": None},
+        {"input_price_per_million": True},
+        {"budget_cap_usd": math.nan},
+        {"budget_cap_usd": math.inf},
+        {"budget_cap_usd": -1},
+        {"budget_cap_usd": "5"},
+        {"input_cap_tokens": 0},
+        {"input_cap_tokens": -5},
+        {"input_cap_tokens": 4000.5},
+        {"input_cap_tokens": True},
+        {"input_cap_tokens": "4000"},
+        {"max_output_tokens": 0},
+        {"max_output_tokens": -1},
+        {"max_output_tokens": 2.5},
+        {"model_id": ""},
+        {"model_id": "   "},
+        {"model_id": None},
+    ],
+)
+def test_invalid_settings_are_refused_when_created(bad):
+    with pytest.raises(ValueError):
+        settings(**bad)
+
+
+def test_free_prices_and_a_zero_cap_are_valid_settings():
+    client = FakeClient(cost_usd=0)
+    free = settings(input_price_per_million=0, output_price_per_million=0, budget_cap_usd=0)
+    assert len(annotate([change()], client, config=free).alerts) == 1
+
+
+class NanAfterFirstRecord(MemoryLedger):
+    def record(self, key, result, cost_usd):
+        super().record(key, result, cost_usd)
+        self.spent = math.nan
+
+
+def test_a_nan_total_from_the_ledger_is_refused_before_a_call_and_before_the_next_call():
+    client = FakeClient()
+    with pytest.raises(BudgetExceeded):
+        annotate([change()], client, MemoryLedger(spent=math.nan))
+    assert client.prompts == []
+
+    with pytest.raises(BudgetExceeded):
+        annotate([change("a"), change("b")], client, NanAfterFirstRecord())
+    assert len(client.prompts) == 1  # only the first call, made while the total was still sound
+
+
+def test_the_same_prompt_from_a_cut_and_from_a_whole_change_has_its_own_flag_in_one_batch_and_across_runs():
+    config = settings(input_cap_tokens=600)
+    huge = change(passages=(Passage("added", "x" * 20000, None, 1),))
+    probe = FakeClient()
+    annotate([huge], probe, config=config)
+    cut_text = json.loads(filing_block(probe.prompts[0])[1])
+    whole = change(passages=(Passage("added", cut_text, None, 1),))  # its whole prompt is the cut prompt
+    assert prompt_of_with(whole, config) == probe.prompts[0]
+
+    client = FakeClient()
+    result = annotate([huge, whole], client, config=config)
+    assert len(client.prompts) == 2
+    assert [a.input_truncated for a in result.alerts] == [True, False]
+
+    ledger = MemoryLedger()
+    annotate([huge], FakeClient(), ledger, config)
+    result = annotate([whole], FakeClient(), ledger, config)
+    assert result.alerts[0].input_truncated is False
+    assert [a.input_truncated for a in annotate([huge], FakeClient(), ledger, config).alerts] == [True]
+
+
+def prompt_of_with(a_change, config):
+    client = FakeClient()
+    annotate([a_change], client, config=config)
+    return client.prompts[0]
+
+
+@pytest.mark.parametrize("cap", [1, 50, 200])
+def test_a_cap_too_small_for_any_passage_text_makes_no_call(cap):
+    ledger, client = MemoryLedger(), FakeClient()
+    with pytest.raises(ValueError, match="no room"):
+        annotate([change(), change("b")], client, ledger, settings(input_cap_tokens=cap))
+    assert client.prompts == [] and ledger.spent == 0 and ledger.results == {}
