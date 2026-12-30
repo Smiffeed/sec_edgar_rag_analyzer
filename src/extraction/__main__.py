@@ -37,7 +37,8 @@ def run_filings(
     """`filings` holds (accession number, form, raw file path, already split by this code version).
 
     `save(accession, rows)` replaces the Sections of the Filing. A Filing that fails is saved with no rows, so no Section
-    of an older run is left, and the others go on.
+    of an older run is left, and the others go on. When that save fails too (a lost connection) the reason says so; the run
+    still ends with its summary and a non-zero exit.
     """
     result = Result()
     for accession, form, path, current in filings:
@@ -55,9 +56,12 @@ def run_filings(
             ]
             save(accession, rows)
         except Exception as error:  # noqa: BLE001  one Filing must not stop the others, whatever edgartools raises
-            reason = f"{type(error).__name__}: {error}"[:300]
-            result.failed.append((accession, f"{reason} (file {path})"))
-            save(accession, [])
+            reason = f"{type(error).__name__}: {error}"[:300] + f" (file {path})"
+            try:
+                save(accession, [])
+            except Exception as again:  # noqa: BLE001  a lost connection: say so, and still end with the summary
+                reason += f"; its older Sections could not be removed: {type(again).__name__}: {again}"[:300]
+            result.failed.append((accession, reason))
             continue
         dropped = f", dropped {', '.join(split.dropped)}" if split.dropped else ""
         result.extracted.append(f"{accession} {form}: {len(rows)} Sections{dropped}, {time.monotonic() - started:.1f} s")

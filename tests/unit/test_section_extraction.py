@@ -5,15 +5,19 @@
 """
 
 import gzip
+import os
+import shutil
 import socket
 from importlib.metadata import version
 from pathlib import Path
 
 import pytest
 
+from src.extraction.__main__ import run_filings
 from src.extraction.sections import (
     CODE_VERSION,
     EDGARTOOLS_VERSION,
+    FRIENDLY_ITEMS,
     POINTER_MAX_WORDS,
     is_pointer,
     normalize,
@@ -21,6 +25,15 @@ from src.extraction.sections import (
 )
 
 FILINGS = Path(__file__).parents[1] / "fixtures" / "filings"
+
+
+def needs_edgar():
+    """Skip without edgartools on a developer machine; fail in CI (GitHub sets CI) and where a database is required."""
+    if os.environ.get("CI") == "true" or os.environ.get("REQUIRE_TEST_DATABASE") == "1":
+        import edgar  # noqa: F401  (a missing edgartools must fail the run, not skip it)
+    else:
+        pytest.importorskip("edgar")
+
 
 # Real pointers, 24 to 52 words: IBM's 10-K for 2011 (Items 7 and 8), Snap-on's 10-K405 for 2000 (Items 3 and 7) and 2001
 # (Item 7), Medicis 1999 (Item 7A).
@@ -108,11 +121,51 @@ def test_the_limit_sits_between_the_longest_pointer_and_the_shortest_content_wit
 def test_keys_become_item_ids_whatever_edgartools_calls_them():
     split = normalize(
         [("business", "I", "b"), ("part_i_item_1a", "I", "r"), ("mda", "II", "m"), ("part_ii_item_7a", "II", "a"),
-         ("controls_procedures", "II", "c")],
+         ("controls_procedures", "II", "c"), ("risk_factors", "I", "risk factors"), ("unresolved_staff_comments", "I", "u")],
         "10-K405",
     )
-    assert list(split.sections) == [("10-K", "1"), ("10-K", "1A"), ("10-K", "7"), ("10-K", "7A"), ("10-K", "9A")]
+    assert list(split.sections) == [("10-K", "1"), ("10-K", "1A"), ("10-K", "7"), ("10-K", "7A"), ("10-K", "9A"), ("10-K", "1B")]
+    assert split.sections[("10-K", "1A")].text == "risk factors"  # `risk_factors` and `part_i_item_1a` are one Item: the longer text wins
     assert split.dropped == []
+
+
+# Keys of edgartools' own table (TEN_K_FRIENDLY_ITEMS) that this module does not map to the same Item, and why. Every other
+# key of the table must be mapped to the Item edgartools names.
+DROPPED_ON_PURPOSE = {
+    "cybersecurity": (
+        "IBM 2012 gets it from a sub-heading of Item 1A; Item 1C does not exist before 2023 (Henry Schein 2023 has Item 1C "
+        "as part_i_item_1c)"
+    ),
+    "controls_procedures_9a": "never seen on a real Filing; edgartools gives Item 9A as part_ii_item_9a",
+}
+NEVER_SEEN = [
+    "mine_safety", "market_equity", "selected_financial_data", "other_information", "foreign_jurisdictions",
+    "directors_officers", "executive_compensation", "security_ownership", "relationships_transactions", "accounting_fees",
+    "exhibits", "summary",
+]
+DROPPED_ON_PURPOSE |= dict.fromkeys(
+    NEVER_SEEN,
+    "never seen as a key on a real Filing (edgartools gives the Item as part_<part>_item_<item>); map it when one is seen",
+)
+MAPPED_DIFFERENTLY = {
+    "controls_procedures": ("9A", ("edgartools' table says Item 9, but it returned this key for 'ITEM 9A(T). CONTROLS AND "
+                                  "PROCEDURES' (GAINSCO 10-K 2009); Item 9 has its own key, part_ii_item_9")),
+}
+
+
+def test_every_key_of_edgartools_table_is_mapped_to_its_item_or_dropped_on_purpose():
+    needs_edgar()
+    from edgar.documents.form_schema import TEN_K_FRIENDLY_ITEMS
+
+    for key, item in TEN_K_FRIENDLY_ITEMS.items():
+        if key in MAPPED_DIFFERENTLY:
+            assert FRIENDLY_ITEMS[key] == MAPPED_DIFFERENTLY[key][0] != item
+        elif key in DROPPED_ON_PURPOSE:
+            assert key not in FRIENDLY_ITEMS, DROPPED_ON_PURPOSE[key]
+        else:
+            assert FRIENDLY_ITEMS.get(key) == item, f"{key} is neither mapped to Item {item} nor dropped on purpose"
+    assert set(FRIENDLY_ITEMS) <= set(TEN_K_FRIENDLY_ITEMS)
+    assert set(DROPPED_ON_PURPOSE) | set(MAPPED_DIFFERENTLY) <= set(TEN_K_FRIENDLY_ITEMS)
 
 
 def test_a_key_that_is_no_item_is_dropped_and_listed():
@@ -126,10 +179,15 @@ def test_10q_ids_keep_the_part_so_the_same_item_in_both_parts_stays_apart():
     assert {k: v.text for k, v in split.sections.items()} == {("10-Q", "I", "1"): "statements", ("10-Q", "II", "1"): "legal"}
 
 
-def test_a_10q_item_whose_part_is_unknown_is_dropped_never_guessed():
-    split = normalize([("mda", None, "m"), ("legal_proceedings", "II", "l")], "10-Q")
-    assert list(split.sections) == [("10-Q", "II", "3")]
-    assert split.dropped == ["mda"]
+def test_a_friendly_key_in_a_10q_is_dropped_and_listed_never_given_a_10k_item_number():
+    split = normalize([("mda", "I", "m"), ("legal_proceedings", "II", "l"), ("part_ii_item_1a", "II", "r")], "10-Q")
+    assert list(split.sections) == [("10-Q", "II", "1A")]
+    assert split.dropped == ["mda", "legal_proceedings"]
+
+
+def test_a_10q_item_of_part_iii_is_dropped_never_guessed():
+    split = normalize([("part_i_item_2", "I", "m"), ("part_iii_item_10", "III", "x")], "10-Q")
+    assert list(split.sections) == [("10-Q", "I", "2")] and split.dropped == ["part_iii_item_10"]
 
 
 def test_two_keys_with_one_section_id_keep_the_longer_text_and_say_so():
@@ -147,25 +205,30 @@ def test_only_10k_10k405_and_10q_can_be_split(form):
 
 
 def test_the_code_version_names_the_installed_edgartools():
-    pytest.importorskip("edgar")
+    needs_edgar()
     assert version("edgartools") == EDGARTOOLS_VERSION and EDGARTOOLS_VERSION in CODE_VERSION
 
 
 @pytest.fixture
-def no_network(monkeypatch):
+def network_attempts(monkeypatch):
+    """Every attempt to open a connection or resolve a name is recorded and refused; a test asserts afterwards that none was made."""
+    attempts = []
+
     def refuse(*args, **kwargs):
-        raise AssertionError("a network call during extraction")
+        attempts.append(args[1:] or kwargs)
+        raise OSError("no network in tests")
 
     for name in ("connect", "connect_ex"):
         monkeypatch.setattr(socket.socket, name, refuse)
     monkeypatch.setattr(socket, "getaddrinfo", refuse)
     monkeypatch.delenv("EDGAR_IDENTITY", raising=False)
+    return attempts
 
 
 @pytest.fixture(scope="module")
 def split():
     """Every fixture split once: name -> Split. Needs edgartools."""
-    pytest.importorskip("edgar")
+    needs_edgar()
     forms = {"10k405": "10-K405", "10k": "10-K", "10q": "10-Q"}
     return {
         path.name.split(".")[0]: split_filing(load(path.name), forms[path.name.split("-")[1]])
@@ -177,10 +240,24 @@ def text(split, name, *section_id):
     return split[name].sections[section_id].text
 
 
-def test_a_10k_is_split_with_no_network_and_no_identity(no_network):
-    pytest.importorskip("edgar")
-    sections = split_filing(load("hsic-10k-2022.htm.gz"), "10-K").sections
-    assert all(("10-K", item) in sections for item in ("1", "1A", "3", "7", "7A", "9A"))
+@pytest.mark.parametrize(
+    ("name", "form"), [("hsic-10k-2022.htm.gz", "10-K"), ("snapon-10k405-fy2001.txt.gz", "10-K405"), ("ibm-10q-2010q1.htm.gz", "10-Q")]
+)
+def test_a_filing_is_split_with_no_network_attempt_and_no_identity(network_attempts, name, form):
+    needs_edgar()
+    assert split_filing(load(name), form).sections
+    assert network_attempts == []  # also true when edgartools would swallow the error of an attempt
+
+
+def test_the_environment_of_edgartools_is_put_back_after_a_call_and_after_an_error(monkeypatch):
+    needs_edgar()
+    monkeypatch.setenv("EDGAR_CACHE_DIR", "/kept/cache")
+    monkeypatch.delenv("EDGAR_LOCAL_DATA_DIR", raising=False)
+    split_filing(load("snapon-10k405-fy2001.txt.gz"), "10-K405")
+    assert os.environ["EDGAR_CACHE_DIR"] == "/kept/cache" and "EDGAR_LOCAL_DATA_DIR" not in os.environ
+    with pytest.raises(ValueError, match="No Section found"):
+        split_filing("<html><body><p>nothing here</p></body></html>", "10-K")
+    assert os.environ["EDGAR_CACHE_DIR"] == "/kept/cache" and "EDGAR_LOCAL_DATA_DIR" not in os.environ
 
 
 def test_scored_sections_of_a_10k_start_and_end_where_the_filing_says(split):
@@ -209,7 +286,7 @@ def test_ibm_2012_item_7_is_a_pointer_and_the_wrong_cybersecurity_key_is_dropped
     assert ibm.dropped == ["exhibit_index", "part_iv_signatures", "cybersecurity"]
 
 
-def test_a_plain_text_10k405_before_2005_gives_10k_ids_and_a_pointer(no_network, split):
+def test_a_plain_text_10k405_before_2005_gives_10k_ids_and_a_pointer(split):
     snap, predecessor = split["snapon-10k405-fy2001"], split["snapon-10k405-fy2000"]
     assert [i for i in snap.sections if i[1] in ("1", "3", "7")] == [("10-K", "1"), ("10-K", "3"), ("10-K", "7")]
     assert text(split, "snapon-10k405-fy2001", "10-K", "1").startswith("Item 1: Business")
@@ -219,9 +296,12 @@ def test_a_plain_text_10k405_before_2005_gives_10k_ids_and_a_pointer(no_network,
     assert predecessor.sections[("10-K", "3")].is_pointer and predecessor.sections[("10-K", "7")].is_pointer  # 38 and 52 words
 
 
-@pytest.mark.xfail(strict=True, reason="edgartools finds no Item 7A in Snap-on's 10-K405 although its text has one")
-def test_item_7a_of_the_plain_text_10k405_is_found(split):
-    assert ("10-K", "7A") in split["snapon-10k405-fy2001"].sections
+# The next three tests state what edgartools 6.7.0 does today on three real Filings, wrong as it is. They are limits of
+# edgartools, not rules of ours (issue #34 decides what a wrong or missing Section means). If one fails after an upgrade of
+# edgartools, look at the new result: it may be a fix, or a new way to be wrong.
+def test_known_limit_snapon_10k405_has_no_item_7a_in_either_year(split):
+    assert ("10-K", "7A") not in split["snapon-10k405-fy2001"].sections and ("10-K", "7A") not in split["snapon-10k405-fy2000"].sections
+    assert "Item 7A" in load("snapon-10k405-fy2001.txt.gz")  # the document has it
 
 
 def test_a_10q_keeps_both_parts_of_the_same_item(split):
@@ -237,9 +317,17 @@ def test_plain_text_10qs_split_by_part_and_a_missing_heading_is_missing_not_gues
     assert ("10-Q", "I", "3") in q1_2000 and ("10-Q", "I", "2") not in q1_2000  # its MD&A heading has no "Item 2"
 
 
-@pytest.mark.xfail(strict=True, reason="edgartools gives Item 1A's wording to Part II Item 1 in IBM's 10-Q of Q1 2011")
-def test_part_ii_item_1_of_ibm_q1_2011_is_legal_proceedings(split):
-    assert "Legal Proceedings" in text(split, "ibm-10q-2011q1", "10-Q", "II", "1")[:80]
+def test_known_limit_ibm_q1_2011_part_ii_item_1_holds_the_end_of_part_i_item_2(split):
+    q1_2011, q1_2010 = split["ibm-10q-2011q1"].sections, split["ibm-10q-2010q1"].sections
+    forward_looking = q1_2011[("10-Q", "II", "1")].text
+    assert forward_looking.startswith("Forward Looking and Cautionary Statements")  # Legal Proceedings is lost
+    assert "Legal Proceedings" in q1_2010[("10-Q", "II", "1")].text
+    # ... and Part I Item 2 of the same Filing is cut short: it lacks that text (and, with it, its own heading).
+    def flat(section):
+        return " ".join(section.text.lower().replace("-", " ").split())
+
+    assert "forward looking and cautionary statements" not in flat(q1_2011[("10-Q", "I", "2")])
+    assert "forward looking and cautionary statements" in flat(q1_2010[("10-Q", "I", "2")])
 
 
 def test_the_stored_sgml_wrapper_is_taken_off_before_splitting(split):
@@ -247,6 +335,21 @@ def test_the_stored_sgml_wrapper_is_taken_off_before_splitting(split):
 
 
 def test_a_document_with_no_section_is_an_error_not_an_empty_split():
-    pytest.importorskip("edgar")
+    needs_edgar()
     with pytest.raises(ValueError, match="No Section found"):
         split_filing("<html><body><p>nothing here</p></body></html>", "10-K")
+
+
+def test_a_save_that_fails_twice_is_reported_and_the_other_filings_go_on(tmp_path):
+    needs_edgar()
+    shutil.copy(FILINGS / "snapon-10k405-fy2001.txt.gz", tmp_path / "good.gz")
+    calls = []
+
+    def save(accession, rows):
+        calls.append(accession)
+        raise ConnectionError("connection lost")
+
+    result = run_filings([("a", "10-K405", "good.gz", False), ("b", "10-K405", "good.gz", False)], tmp_path, save)
+    assert calls == ["a", "a", "b", "b"]  # the write, then the removal of older Sections, for each Filing
+    assert [accession for accession, _ in result.failed] == ["a", "b"] and "ConnectionError" in result.failed[0][1]
+    assert "failed 2" in result.summary()

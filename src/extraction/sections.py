@@ -23,10 +23,12 @@ POINTER_MAX_WORDS = 58
 # is the Filing itself, not a pointer.
 _REPORT_REFERENCE = re.compile(r"annual\s+report(?!\s+on\s+form)|exhibit\s+13|\bex-13\b", re.IGNORECASE)
 
-# Keys that edgartools gives instead of "part_<part>_item_<item>", checked on real Filings (see the wiki page).
+# Keys that edgartools gives a 10-K instead of "part_<part>_item_<item>", seen on real Filings (see the wiki page). A test
+# compares them with edgartools' own table. A 10-Q gets no such key from edgartools 6.7.0; one that appeared would be dropped,
+# because the Item number of a 10-K is not that of a 10-Q.
 FRIENDLY_ITEMS = {
-    "business": "1", "properties": "2", "legal_proceedings": "3", "mda": "7", "market_risk": "7A",
-    "financial_statements": "8", "controls_procedures": "9A",
+    "business": "1", "risk_factors": "1A", "unresolved_staff_comments": "1B", "properties": "2", "legal_proceedings": "3",
+    "mda": "7", "market_risk": "7A", "financial_statements": "8", "controls_procedures": "9A",
 }
 _PART_KEY = re.compile(r"part_(i{1,3}|iv)_item_(\d{1,2}[a-c]?)")
 _PARTS_OF_10Q = {"I", "II"}
@@ -64,7 +66,7 @@ def normalize(found: Sequence[tuple[str, str | None, str]], form: str) -> Split:
         keyed = _PART_KEY.fullmatch(key)
         if keyed:
             part, item = keyed.group(1).upper(), keyed.group(2).upper()
-        elif key in FRIENDLY_ITEMS:
+        elif form == "10-K" and key in FRIENDLY_ITEMS:
             item = FRIENDLY_ITEMS[key]
         else:
             split.dropped.append(key)
@@ -83,16 +85,26 @@ def normalize(found: Sequence[tuple[str, str | None, str]], form: str) -> Split:
 
 
 def _found(document: str, form: str) -> list[tuple[str, str | None, str]]:
-    # edgartools writes caches under the home folder; give it a folder of its own that goes away with the call.
-    with tempfile.TemporaryDirectory() as folder:
-        os.environ["EDGAR_LOCAL_DATA_DIR"], os.environ["EDGAR_CACHE_DIR"] = f"{folder}/data", f"{folder}/cache"
-        from edgar.documents import (  # the only import of edgartools
-            ParserConfig,
-            parse_html,
-        )
+    # edgartools writes caches under the home folder; give it a folder of its own that goes away with the call, and put the
+    # environment back as it was, also after an error.
+    names = ("EDGAR_LOCAL_DATA_DIR", "EDGAR_CACHE_DIR")
+    before = {name: os.environ.get(name) for name in names}
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            os.environ[names[0]], os.environ[names[1]] = f"{folder}/data", f"{folder}/cache"
+            from edgar.documents import (  # the only import of edgartools
+                ParserConfig,
+                parse_html,
+            )
 
-        sections = parse_html(document, ParserConfig(form=form)).sections
-        return [(key, section.part, section.text()) for key, section in sections.items()]
+            sections = parse_html(document, ParserConfig(form=form)).sections
+            return [(key, section.part, section.text()) for key, section in sections.items()]
+    finally:
+        for name, value in before.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
 
 
 # Some stored documents still wear SGML's <DOCUMENT> ... <TEXT> wrapper, which makes edgartools find no Section in plain text.

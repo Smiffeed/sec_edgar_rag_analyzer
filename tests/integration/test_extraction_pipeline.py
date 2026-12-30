@@ -50,6 +50,9 @@ def run(conn, database_url, root):
 
 
 # (name, form, period, Predecessor fixture and year, Filing fixture and year, scored Section id -> reason or None when scored)
+# A Section that edgartools splits wrongly is not asserted at all (neither its reason nor its score): the result would mean
+# nothing. See the known-limit tests in tests/unit/test_section_extraction.py.
+WRONG_SPLIT = {"IBM 10-Q": {"II/1"}}  # Part II Item 1 of Q1 2011 holds the Forward Looking text
 PAIRS = [
     ("Henry Schein 10-K", "10-K", "FY", ("hsic-10k-2022.htm.gz", 2022), ("hsic-10k-2023.htm.gz", 2023),
      {"1": None, "1A": None, "3": None, "7": None, "7A": None, "9A": None}),
@@ -59,7 +62,7 @@ PAIRS = [
     ("Snap-on 10-K405 in plain text", "10-K405", "FY", ("snapon-10k405-fy2000.txt.gz", 2000), ("snapon-10k405-fy2001.txt.gz", 2001),
      {"1": None, "3": "pointer Section", "7": "pointer Section"}),
     ("IBM 10-Q", "10-Q", "Q1", ("ibm-10q-2010q1.htm.gz", 2010), ("ibm-10q-2011q1.htm.gz", 2011),
-     {"I/2": None, "II/1": None}),
+     {"I/2": None}),
     ("Snap-on 10-Q in plain text, no Item 2 heading in the Predecessor", "10-Q", "Q1",
      ("snapon-10q-2000q1.txt.gz", 2000), ("snapon-10q-2001q1.txt.gz", 2001), {"I/2": "new Section", "I/3": None}),
 ]
@@ -82,7 +85,8 @@ def test_two_stored_filings_reach_a_change_score(conn, database_url, tmp_path, n
         )
     }
     prefix = "10-K/" if form != "10-Q" else "10-Q/"
-    assert paired == {prefix + section_id: reason for section_id, reason in reasons.items()}
+    ignored = {prefix + section_id for section_id in WRONG_SPLIT.get(name, ())}
+    assert {k: v for k, v in paired.items() if k not in ignored} == {prefix + k: v for k, v in reasons.items()}
 
     changes = compare_filings(Filing(NEW, form, texts(conn, NEW)), Filing(OLD, form, texts(conn, OLD)))
     raw.upsert_change_scores(conn, [
@@ -90,7 +94,7 @@ def test_two_stored_filings_reach_a_change_score(conn, database_url, tmp_path, n
          "change_score": c.change_score, "code_version": CODE_VERSION, "input_hash": "h"}
         for c in changes
     ])
-    scores = dict(conn.execute("SELECT section_id, change_score FROM raw.change_scores").fetchall())
+    scores = {k: v for k, v in conn.execute("SELECT section_id, change_score FROM raw.change_scores") if k not in ignored}
     scorable = {prefix + section_id for section_id, reason in reasons.items() if reason is None}
     assert scorable <= set(scores)
     assert all(0 <= score <= 1 for score in scores.values())
@@ -149,3 +153,18 @@ def test_applying_the_schema_adds_code_version_to_a_table_that_lacks_it(conn):
         "SELECT column_default FROM information_schema.columns WHERE table_schema = 'raw' AND table_name = 'sections' "
         "AND column_name = 'code_version'"
     ).fetchone() == ("''::text",)
+
+
+def test_a_lost_connection_still_ends_with_the_summary_and_a_non_zero_exit(conn, database_url, tmp_path, monkeypatch, capsys):
+    import psycopg
+
+    store(tmp_path, OLD)
+    raw.upsert_filings(conn, [filing_row(OLD, 2022)])
+
+    def lost(*args, **kwargs):
+        raise psycopg.OperationalError("connection lost")
+
+    monkeypatch.setattr(raw, "replace_sections", lost)
+    assert run(conn, database_url, tmp_path) == 1
+    out = capsys.readouterr().out
+    assert out.startswith("found 1, extracted 0, skipped 0, failed 1") and "its older Sections could not be removed" in out
