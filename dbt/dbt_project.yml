@@ -11,3 +11,8 @@ models:
   sec_edgar:
     staging:
       +materialized: view
+
+# Placeholders until the evaluation tunes them; both limits are inclusive. Override with `--vars '{score_threshold: 0.2}'`.
+vars:
+  score_threshold: 0.1 # Change Score at or above it: the Section Change goes to passage alignment
+  min_changed_words: 25 # added + modified words at or above it, on top of the score threshold: the alert gate
