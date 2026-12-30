@@ -43,3 +43,6 @@
 
 ## [2026-12-30] ingest | Annotation budget guard
 - Extended `wiki/pages/alert-annotation.md` (issue #15): settings, ledger port, cache key, budget check, input cap and truncation flag.
+
+## [2026-12-30] ingest | Alert gate
+- Added `wiki/pages/alert-gate.md` (issue #13): dbt variables, `stg_section_changes_to_align`, `stg_alert_gate`, stale-score rule; corrected `predecessor-pairing` (quality-check reason and >20% rule not built).

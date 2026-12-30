@@ -16,3 +16,4 @@
 - [[alert-annotation]] — `annotate_alerts` contract: injected LLM client, prompt rules, validation, rejections keep their cost (updated 2026-12-30)
 - [[predecessor-pairing]] — dbt models pairing Filings with Predecessors and giving Not comparable reasons; period convention, duplicates, scored-set seed (updated 2026-12-30)
 - [[alert-annotation]] — budget guard: ledger, cache key, cost estimate, input cap and truncation flag (issue #15, updated 2026-12-30)
+- [[alert-gate]] — score threshold and alert gate dbt models, `score_threshold` / `min_changed_words` variables, stale-score rule, zero-passage caveat (updated 2026-12-30)

@@ -7,5 +7,5 @@ Built in issue #11, all dbt SQL in `staging` (ADR 0002). Terms: `GLOSSARY.md`.
 - **Duplicates**: of several originals for one CIK, form, year and period, the earliest filing date, then the lowest accession number, counts; the rest get no rows. A `warn` test on `comparison_key` reports them.
 - **Reason order**: `no Predecessor`, then `new Section` / `dropped Section`, then `pointer Section`. So a pointer Section that is new, dropped or without a Predecessor gets the earlier reason.
 - **Scored set in SQL**: seed `dbt/seeds/scored_sections.csv`; `tests/unit/test_scored_sections_seed.py` fails when it differs from `SCORED_SECTIONS`. Edit both together.
-- **Not done here**: the failed-quality-check reason and the >20% rule (#13).
+- **Not done here**: the failed-quality-check reason and the >20% rule. They are not built yet (not part of #13 either).
 - **Tests**: `tests/integration/test_predecessor_pairing.py` loads one fixture set through `src/storage/raw.py`, runs `dbt build` once (connection taken from `TEST_DATABASE_URL`), then checks rows.
