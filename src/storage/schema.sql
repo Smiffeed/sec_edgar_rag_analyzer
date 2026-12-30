@@ -58,3 +58,17 @@ CREATE TABLE IF NOT EXISTS raw.passages (
     input_hash       text    NOT NULL,
     PRIMARY KEY (accession_number, section_id, position)
 );
+
+-- Paid LLM results (Change Alerts and Rejections) and what they cost: one row per cache key. Only
+-- src/storage/llm_ledger.py writes it, and a dbt full refresh never touches it (ADR 0002). Two processes that pay
+-- for the same key keep one result and add both costs.
+CREATE TABLE IF NOT EXISTS raw.llm_results (
+    accession_number text             NOT NULL,
+    section_id       text             NOT NULL,
+    prompt_hash      text             NOT NULL,
+    model_id         text             NOT NULL,
+    input_truncated  boolean          NOT NULL,
+    result           jsonb            NOT NULL,
+    cost_usd         double precision NOT NULL CHECK (cost_usd >= 0),
+    PRIMARY KEY (accession_number, section_id, prompt_hash, model_id, input_truncated)
+);
