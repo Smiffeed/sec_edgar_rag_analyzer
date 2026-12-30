@@ -190,3 +190,23 @@ def test_several_connections_applying_the_schema_at_once_all_succeed(conn):
         for future in [pool.submit(apply) for _ in range(workers)]:
             future.result()
     assert conn.execute("SELECT count(*) FROM raw.filings").fetchone() == (0,)
+
+
+def test_extraction_failed_is_set_once_removed_by_a_later_success_and_keeps_the_other_flags(conn):
+    row = {
+        "accession_number": "0001-a", "cik": 1, "form": "10-K", "fiscal_year": 2022, "fiscal_period": "FY",
+        "filing_date": date(2023, 3, 1), "accepted_at": None, "raw_file_path": "a.gz", "file_hash": "h",
+        "source_url": "https://example.com/x", "fetched_at": datetime(2026, 1, 1, tzinfo=UTC), "quality_flags": ["other"],
+    }
+    raw.upsert_filings(conn, [row])
+
+    def flags():
+        return conn.execute("SELECT quality_flags FROM raw.filings WHERE accession_number = '0001-a'").fetchone()[0]
+
+    raw.set_extraction_failed(conn, "0001-a", True)
+    raw.set_extraction_failed(conn, "0001-a", True)
+    assert flags() == ["other", "extraction_failed"]  # not twice
+    raw.set_extraction_failed(conn, "0001-a", False)
+    assert flags() == ["other"]
+    raw.set_extraction_failed(conn, "0001-a", False)  # nothing to remove
+    assert flags() == ["other"]

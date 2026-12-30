@@ -32,13 +32,14 @@ class Result:
 
 
 def run_filings(
-    filings: Iterable[tuple[str, str, str, bool]], root: Path, save: Callable[[str, list[dict]], None],
+    filings: Iterable[tuple[str, str, str, bool]], root: Path, save: Callable[[str, list[dict], bool], None],
 ) -> Result:
     """`filings` holds (accession number, form, raw file path, already split by this code version).
 
-    `save(accession, rows)` replaces the Sections of the Filing. A Filing that fails is saved with no rows, so no Section
-    of an older run is left, and the others go on. When that save fails too (a lost connection) the reason says so; the run
-    still ends with its summary and a non-zero exit.
+    `save(accession, rows, failed)` replaces the Sections of the Filing and marks it failed or not (flag `extraction_failed`
+    in raw.filings.quality_flags, so dbt can tell it from a Filing not extracted yet). A Filing that fails is saved with no
+    rows, so no Section of an older run is left, and the others go on. When that save fails too (a lost connection) the
+    reason says so and the mark is not written; the run still ends with its summary and a non-zero exit.
     """
     result = Result()
     for accession, form, path, current in filings:
@@ -54,13 +55,13 @@ def run_filings(
                  "quality_flags": list(s.quality_flags)}
                 for section_id, s in split.sections.items()
             ]
-            save(accession, rows)
+            save(accession, rows, False)
         except Exception as error:  # noqa: BLE001  one Filing must not stop the others, whatever edgartools raises
             reason = f"{type(error).__name__}: {error}"[:300] + f" (file {path})"
             try:
-                save(accession, [])
+                save(accession, [], True)
             except Exception as again:  # noqa: BLE001  a lost connection: say so, and still end with the summary
-                reason += f"; its older Sections could not be removed: {type(again).__name__}: {again}"[:300]
+                reason += f"; its older Sections could not be removed or the failure marked: {type(again).__name__}: {again}"[:300]
             result.failed.append((accession, reason))
             continue
         dropped = f", dropped {', '.join(split.dropped)}" if split.dropped else ""
@@ -85,10 +86,12 @@ def main(argv: Sequence[str] | None = None, env: Mapping[str, str] = os.environ)
             (CODE_VERSION, args.cik),
         ).fetchall()
         conn.commit()  # no open transaction, so each replace below commits by itself
-        result = run_filings(
-            filings, Path(env.get("FILINGS_ROOT", "data/filings")),
-            lambda accession, rows: raw.replace_sections(conn, accession, rows, CODE_VERSION),
-        )
+
+        def save(accession: str, rows: list[dict], failed: bool) -> None:
+            raw.replace_sections(conn, accession, rows, CODE_VERSION)
+            raw.set_extraction_failed(conn, accession, failed)
+
+        result = run_filings(filings, Path(env.get("FILINGS_ROOT", "data/filings")), save)
     print(result.summary())
     return 1 if result.failed else 0
 

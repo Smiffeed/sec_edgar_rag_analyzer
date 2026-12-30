@@ -345,11 +345,11 @@ def test_a_save_that_fails_twice_is_reported_and_the_other_filings_go_on(tmp_pat
     shutil.copy(FILINGS / "snapon-10k405-fy2001.txt.gz", tmp_path / "good.gz")
     calls = []
 
-    def save(accession, rows):
-        calls.append(accession)
+    def save(accession, rows, failed):
+        calls.append((accession, failed))
         raise ConnectionError("connection lost")
 
     result = run_filings([("a", "10-K405", "good.gz", False), ("b", "10-K405", "good.gz", False)], tmp_path, save)
-    assert calls == ["a", "a", "b", "b"]  # the write, then the removal of older Sections, for each Filing
+    assert calls == [("a", False), ("a", True), ("b", False), ("b", True)]  # the write, then the removal and the mark, for each
     assert [accession for accession, _ in result.failed] == ["a", "b"] and "ConnectionError" in result.failed[0][1]
     assert "failed 2" in result.summary()
