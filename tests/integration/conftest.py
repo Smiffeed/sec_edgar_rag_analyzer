@@ -5,6 +5,7 @@ import pytest
 REQUIRED = os.environ.get("REQUIRE_TEST_DATABASE") == "1"  # set in CI: a skip there is a failure
 
 if REQUIRED:
+    import edgar  # noqa: F401  (a missing edgartools must fail the run, not skip the end-to-end tests)
     import psycopg  # noqa: F401  (a missing psycopg must fail the run, not skip it)
 
 

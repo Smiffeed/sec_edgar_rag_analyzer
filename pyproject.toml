@@ -27,7 +27,7 @@ markers = ["live: manual smoke run on real models; needs the embeddings group, a
 [tool.ruff.lint.isort]
 known-first-party = ["src", "airflow"]
 
-# CI's integration job installs just these two groups (uv sync --only-group).
+# CI's integration job installs just these groups (uv sync --only-group).
 [dependency-groups]
 # The real embedder (CI does not install it): uv run --group embeddings ...
 embeddings = [
@@ -39,4 +39,8 @@ dbt = [
 integration = [
     "psycopg[binary]>=3.2",
     "pytest>=9.1.1",
+]
+# Section extraction; imported only in src/extraction/sections.py. Keep the pin equal to EDGARTOOLS_VERSION there.
+extraction = [
+    "edgartools==6.7.0",
 ]
