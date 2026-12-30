@@ -210,3 +210,13 @@ def test_the_share_of_failed_filings_warns_above_5_and_stops_the_build_above_20(
         for model in ("stg_section_changes", "stg_section_changes_to_align", "stg_alert_gate"):
             assert re.search(rf"SKIP relation staging\.{model}\b", result.stdout), model  # the models after it do not run
         assert not re.search(r"SKIP relation staging\.stg_filing_quality\b", result.stdout)  # the one it tests did
+
+
+def test_a_stored_flag_that_the_seed_does_not_know_stops_the_build(database_url):
+    with connect_test_database(database_url) as conn:
+        raw.upsert_filings(conn, [filing("u1", 300, "10-K", 2022, "FY")])
+        raw.upsert_sections(conn, [section("u1", ("10-K", "1"), flags=["a_new_flag_nobody_seeded"]), *good("u1")[1:]])
+        conn.commit()
+        result = run_dbt(conn, "build")
+        assert result.returncode != 0
+        assert re.search(r"FAIL \d+ section_flags_known", result.stdout), result.stdout[-2500:]

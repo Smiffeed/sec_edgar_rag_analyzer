@@ -10,6 +10,7 @@ from src.extraction.sections import (
     END_WINDOW,
     QUALITY_FLAGS,
     START_WINDOW,
+    _plain,
     flag_sections,
     normalize,
 )
@@ -37,7 +38,7 @@ def test_the_first_number_of_the_code_version_was_raised_because_the_stored_text
     assert int(CODE_VERSION.split("+")[0]) >= 2
 
 
-# --- later scored Item's heading inside a Section --------------------------------------------------------------------------
+# --- a later Item's heading inside a Section -------------------------------------------------------------------------------
 BODY = "Our business is selling widgets to customers around the world through many channels."
 
 
@@ -47,10 +48,30 @@ def later(text, key="part_i_item_1a"):
     return flags(document, [(key, "I", text)])[("10-K", "1A")]
 
 
-def test_a_later_scored_items_heading_at_the_start_of_a_line_fails_the_section():
+def test_a_later_items_heading_at_the_start_of_a_line_fails_the_section():
     assert "later_item_heading" in later(f"{BODY}\nItem 7. Management's Discussion and Analysis\n{BODY}")
     assert "later_item_heading" in later(f"{BODY}\nITEM 9A CONTROLS AND PROCEDURES\n{BODY}")
     assert "later_item_heading" in later(f"{BODY}.\nItem 7A.\nQuantitative and Qualitative Disclosures\n{BODY}")  # heading alone on its line
+
+
+@pytest.mark.parametrize("before", ["45", "Table of Contents", "Silver ($/oz) 24.10 25.00 $25.00", "Page 45 of 130"])
+def test_an_item_number_and_its_title_alone_on_a_line_is_a_heading_after_a_page_number_or_a_table_row(before):
+    heading_line = "ITEM 7A. QUANTITATIVE AND QUALITATIVE DISCLOSURES ABOUT MARKET RISK"
+    assert "later_item_heading" in later(f"{BODY}\n{before}\n{heading_line}\n{BODY}")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"{BODY} For market risk, see\nItem 7A. Quantitative and Qualitative Disclosures About Market Risk",  # wrapped sentence
+        f"{BODY} See “\nItem 7A. Quantitative and Qualitative Disclosures About Market Risk\n.” for the risks.",  # an opening quote
+        f"{BODY}\n45\nItem 7A. Quantitative and Qualitative Disclosures About Market Risk\n” for the risks.",  # the next line closes it
+        f"{BODY}\n45\nItem 7A of this report describes our market risk in detail.",  # not only the Item number and its title
+        f"{BODY}\nRevenue grew.\nItem 7A of this report describes our market risk in detail.",  # a sentence that starts with Item
+    ],
+)
+def test_a_reference_is_no_heading_even_when_its_line_holds_only_the_item_and_its_title(text):
+    assert "later_item_heading" not in later(text)
 
 
 @pytest.mark.parametrize(
@@ -60,7 +81,6 @@ def test_a_later_scored_items_heading_at_the_start_of_a_line_fails_the_section()
         f"{BODY} For market risk, see\nItem 7A. Quantitative and Qualitative Disclosures About Market Risk of this report.",  # wrapped
         f"{BODY}\nSee “\nItem 7. Management's Discussion\n.” for a discussion of the risks.",  # a link
         f"{BODY}\nItem 7. Management's Discussion and Analysis 42\nItem 7A. Quantitative and Qualitative Disclosures 51\n{BODY}",  # contents
-        f"{BODY}\nItem 1B. Unresolved Staff Comments\n{BODY}",  # an Item that is not scored
         f"{BODY}\nItem 1A. Risk Factors\n{BODY}",  # its own heading again
         f"Item 1. Business\n{BODY}",  # an earlier Item
     ],
@@ -69,13 +89,32 @@ def test_a_reference_a_contents_line_or_an_earlier_or_own_item_is_no_later_headi
     assert "later_item_heading" not in later(text)
 
 
-def test_in_a_10q_the_later_items_follow_the_part_order():
-    def part_two(text):
-        document = f"<p>Item 1. Legal Proceedings</p><p>{text}</p><p>SIGNATURES</p>"
-        return flags(document, [("part_ii_item_1", "II", text)], "10-Q")[("10-Q", "II", "1")]
+@pytest.mark.parametrize("item", ["1B. Unresolved Staff Comments", "2. Properties", "4. Mine Safety Disclosures", "8. Financial Statements"])
+def test_a_later_item_that_is_not_scored_counts_too(item):
+    assert "later_item_heading" in later(f"{BODY}\nItem {item}\n{BODY}")
 
-    assert "later_item_heading" in part_two(f"{BODY}\nItem 1A. Risk Factors\n{BODY}")
-    assert "later_item_heading" not in part_two(f"{BODY}\nItem 2. Unregistered Sales\n{BODY}")  # 2 is not scored in Part II
+
+def test_a_section_under_a_joined_heading_gets_no_later_heading_for_the_numbers_in_its_own_heading():
+    for own in ("Items 1 and 2. Business and Properties", "ITEMS 1. AND 2. BUSINESS AND PROPERTIES", "Item 1 and 2. Business and Properties"):
+        text = f"{own}\n{BODY}"
+        document = doc(own, BODY, "Item 1A. Risk Factors")
+        assert "later_item_heading" not in flags(document, [("part_i_item_1", "I", text)])[("10-K", "1")]
+
+
+def test_in_a_10q_the_later_items_are_those_of_the_same_part_and_part_one_also_sees_a_part_two_heading():
+    def section(part, key, text):
+        item = key.rsplit("_", 1)[1].upper()
+        document = f"<p>Item {item}. x</p><p>{text}</p><p>SIGNATURES</p>"
+        return flags(document, [(key, part, text)], "10-Q")[("10-Q", part, item)]
+
+    assert "later_item_heading" in section("II", "part_ii_item_1", f"{BODY}\nItem 1A. Risk Factors\n{BODY}")
+    assert "later_item_heading" in section("II", "part_ii_item_1", f"{BODY}\nItem 2. Unregistered Sales\n{BODY}")  # not scored
+    assert "later_item_heading" not in section("II", "part_ii_item_1a", f"{BODY}\nItem 1. Legal Proceedings\n{BODY}")  # earlier
+    assert "later_item_heading" in section("I", "part_i_item_2", f"{BODY}\nItem 4. Controls and Procedures\n{BODY}")  # not scored
+    assert "later_item_heading" in section("I", "part_i_item_2", f"{BODY}\n45\nPART II\n{BODY}")
+    assert "later_item_heading" in section("I", "part_i_item_2", f"{BODY}\nPART II - OTHER INFORMATION\n{BODY}")
+    assert "later_item_heading" not in section("II", "part_ii_item_1", f"{BODY}\nPART II\n{BODY}")  # a Part II Section may repeat it
+    assert "later_item_heading" not in section("I", "part_i_item_2", f"{BODY} The risks are listed in Part II of this report.")
 
 
 # --- the document around the Section ---------------------------------------------------------------------------------------
@@ -152,6 +191,44 @@ def test_punctuation_and_glued_words_do_not_stop_the_section_from_being_found():
     assert one(document, "part_ii_item_7a", text) == set()
 
 
+def test_inline_tags_join_their_text_and_block_tags_separate_it():
+    assert "Analysis of Financial" in _plain("<p>Management&#8217;s Discussion and Analysis o</font><font>f Financial Condition</p>")
+    assert "Item 1A" in _plain("<p>I</span><span>tem 1A. Risk</p>")
+    assert _plain("<p>Item 1</p><p>Business</p>").split("\x1e")[:2] == ["Item 1", "Business"]
+    assert _plain("<td>one</td><td>two</td>") == "one\x1etwo"
+
+
+def test_a_tag_inside_a_word_does_not_hide_the_heading_or_the_section_start():
+    document = doc("I</span><span>tem 1A. Ris</font><font>k Factors", PROSE, "Item 1B. Unresolved Staff Comments")
+    assert one(document, "part_i_item_1a", PROSE) == set()
+    glued = "<p>ITEM 7A. QUANTITATIVE AND QUALITATIVE DISCLOSURES ABOUT MARK</font><font>ET RISK We do not hedge.</p><p>ITEM 8.</p>"
+    assert one(glued, "part_ii_item_7a", "ITEM 7A. QUANTITATIVE AND QUALITATIVE DISCLOSURES ABOUT MARKET RISK We do not hedge.") == set()
+
+
+# --- joined Items: "Items 1 and 2" only at the start of a block ------------------------------------------------------------
+@pytest.mark.parametrize("joined", ["ITEMS 1. AND 2. BUSINESS AND PROPERTIES", "Items 1 and 2. Business and Properties", "Items 1, 2 & 3"])
+def test_a_joined_heading_at_the_start_of_a_block_is_the_heading_of_each_item_it_names(joined):
+    assert one(doc(joined, PROSE, "Item 1A. Risk Factors"), "part_i_item_1", PROSE) == set()
+
+
+def test_a_joined_heading_works_for_any_numbers():
+    assert one(doc("Items 7. and 7A. Management's Discussion and Analysis", PROSE, "Item 8. Financial Statements"),
+               "part_ii_item_7", PROSE) == set()
+
+
+def test_a_joined_heading_must_name_the_items_section_and_stand_at_the_start_of_a_block():
+    assert one(doc("Items 3 and 4. Other", PROSE, "Item 1A. Risk Factors"), "part_i_item_1", PROSE) == {"no_start_heading"}
+    cross_reference = "See Part I, Items 1 and 2. Business and Properties for the description of our assets"
+    assert one(doc(cross_reference, PROSE, "Item 1A. Risk Factors"), "part_i_item_1", PROSE) == {"no_start_heading"}
+    assert one(doc("Item I. Business", PROSE, "Item 1A. Risk Factors"), "part_i_item_1", PROSE) == {"no_start_heading"}  # no Roman numerals
+
+
+def test_a_joined_heading_after_the_end_ends_the_section_only_at_the_start_of_a_block():
+    assert one(doc("Item 9B. Other Information", PROSE, "ITEMS 10, 11, 12 and 13"), "part_ii_item_9b", PROSE) == set()
+    assert one(doc("Item 9B. Other Information", PROSE, "These are discussed in Items 10, 11, 12 and 13 of this report"),
+               "part_ii_item_9b", PROSE) == {"no_end_heading"}
+
+
 # --- a usual title counts as a heading only when it is all a block holds ---------------------------------------------------
 def test_the_usual_title_of_the_item_before_the_start_counts_as_its_heading():
     assert one(doc("RISK FACTORS", PROSE, "Item 1B. Unresolved Staff Comments"), "part_i_item_1a", PROSE) == set()
@@ -194,7 +271,8 @@ def test_flags_that_were_already_there_stay():
 def test_the_two_wrong_sections_of_ibm_q1_2011_fail_and_no_correct_scored_section_of_the_test_filings_does():
     import gzip
 
-    from src.extraction.sections import SCORED_SECTIONS, split_filing
+    from src.engine.filing_comparison import SCORED_SECTIONS
+    from src.extraction.sections import split_filing
     from tests.unit.test_section_extraction import FILINGS, needs_edgar
 
     needs_edgar()
@@ -211,3 +289,18 @@ def test_the_two_wrong_sections_of_ibm_q1_2011_fail_and_no_correct_scored_sectio
         ("ibm-10q-2011q1", "10-Q/I/2"): ["no_end_heading"],  # cut short, and has lost its own heading
         ("ibm-10q-2011q1", "10-Q/II/1"): ["no_start_heading"],  # holds the end of Part I Item 2
     }
+
+
+# --- no quadratic time ------------------------------------------------------------------------------------------------------
+def test_long_runs_of_spaces_and_unclosed_tags_take_no_time():
+    import time
+
+    from src.extraction.sections import _has_later_heading
+
+    started = time.monotonic()
+    _has_later_heading("Item 7A.  Quantitative" + " " * 60_000 + "x\n" + BODY, "10-K", ("10-K", "1A"))
+    _has_later_heading("Item 7A." + "\xa0" * 60_000 + "x", "10-K", ("10-K", "1A"))
+    unclosed = "<b " * 200_000  # a tag that never closes, 600 kB
+    assert "word" in _plain(f"{unclosed} word")
+    assert _plain("x <x " + "y " * 1000 + "word").endswith("word")  # a stray "<" in plain text is no tag
+    assert time.monotonic() - started < 5  # about 0.1 s now; 7 s and 50 s before the regular expressions were fixed

@@ -10,7 +10,9 @@ models:
       Section Changes of a failed Filing are Not comparable (stg_section_changes), but it still acts as the Predecessor.
       The share of failed Filings is tested in dbt/tests/failed_filing_share.sql over all Filings in the database that were
       extracted or failed, because there is no notion of a run yet: it warns above warn_failed_filings_percent and stops
-      the build above error_failed_filings_percent, before the models that follow.
+      the build above error_failed_filings_percent, before the models that follow. The stop holds only for a full `dbt build` or
+      a selection that includes stg_filing_quality (`dbt build --select stg_filing_quality+`); `dbt run` runs no test, so it
+      never stops, and a `dbt build` of the later models alone does not run this test either.
     data_tests:
       - unique:
           column_name: accession_number

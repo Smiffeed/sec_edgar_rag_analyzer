@@ -150,6 +150,49 @@ def test_a_later_success_removes_the_extraction_failed_flag_and_keeps_the_others
     assert len(section_ids(conn, OLD)) > 15
 
 
+def test_a_connection_lost_between_the_two_writes_leaves_nothing_half_done_and_the_next_run_clears_the_flag(
+    conn, database_url, tmp_path, monkeypatch,
+):
+    import psycopg
+
+    raw.upsert_filings(conn, [filing_row(OLD, 2022)])
+    (tmp_path / str(CIK)).mkdir()
+    (tmp_path / str(CIK) / f"{OLD}.gz").write_bytes(b"not gzip at all")
+    assert run(conn, database_url, tmp_path) == 1
+    assert conn.execute("SELECT quality_flags FROM raw.filings").fetchone() == (["extraction_failed"],)
+
+    store(tmp_path, OLD)  # the file is replaced by a good one, then the connection is lost between the two writes
+    real = raw.set_extraction_failed
+
+    def lost(*args, **kwargs):
+        raise psycopg.OperationalError("connection lost")
+
+    monkeypatch.setattr(raw, "set_extraction_failed", lost)
+    assert run(conn, database_url, tmp_path) == 1
+    assert section_ids(conn, OLD) == set()  # the Sections were rolled back with the flag: not new Sections with a stale flag
+    assert conn.execute("SELECT quality_flags FROM raw.filings").fetchone() == (["extraction_failed"],)
+
+    monkeypatch.setattr(raw, "set_extraction_failed", real)
+    assert run(conn, database_url, tmp_path) == 0  # still no Section of this version: split again
+    assert conn.execute("SELECT quality_flags FROM raw.filings").fetchone() == ([],)
+    assert len(section_ids(conn, OLD)) > 15
+
+
+def test_a_filing_downloaded_again_loses_its_flags_and_is_marked_again_by_the_next_failure(conn, database_url, tmp_path):
+    raw.upsert_filings(conn, [{**filing_row(OLD, 2022), "quality_flags": ["other"]}])
+    (tmp_path / str(CIK)).mkdir()
+    (tmp_path / str(CIK) / f"{OLD}.gz").write_bytes(b"not gzip at all")
+    assert run(conn, database_url, tmp_path) == 1
+    assert conn.execute("SELECT quality_flags FROM raw.filings").fetchone() == (["other", "extraction_failed"],)
+
+    raw.upsert_filings(conn, [filing_row(OLD, 2022)])  # what a new download writes: no flags at all
+    conn.commit()
+    assert conn.execute("SELECT quality_flags FROM raw.filings").fetchone() == ([],)  # "not extracted" until extracted again
+
+    assert run(conn, database_url, tmp_path) == 1  # no Section of this version: split again, fails again
+    assert conn.execute("SELECT quality_flags FROM raw.filings").fetchone() == (["extraction_failed"],)
+
+
 def test_a_rerun_skips_current_filings_and_a_new_code_version_replaces_every_section(conn, database_url, tmp_path, monkeypatch, capsys):
     store(tmp_path, OLD)
     raw.upsert_filings(conn, [filing_row(OLD, 2022)])

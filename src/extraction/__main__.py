@@ -88,8 +88,9 @@ def main(argv: Sequence[str] | None = None, env: Mapping[str, str] = os.environ)
         conn.commit()  # no open transaction, so each replace below commits by itself
 
         def save(accession: str, rows: list[dict], failed: bool) -> None:
-            raw.replace_sections(conn, accession, rows, CODE_VERSION)
-            raw.set_extraction_failed(conn, accession, failed)
+            with conn.transaction():  # both writes or neither: no new Sections with a stale mark
+                raw.replace_sections(conn, accession, rows, CODE_VERSION)
+                raw.set_extraction_failed(conn, accession, failed)
 
         result = run_filings(filings, Path(env.get("FILINGS_ROOT", "data/filings")), save)
     print(result.summary())

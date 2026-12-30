@@ -69,3 +69,6 @@
 
 ## [2026-12-30] ingest | Quality checks
 - Updated `wiki/pages/data-quality-gates.md` (issue #34): flags, heading check with its windows and title table, dbt models, limits, warnings and the stop at 20%, counts on 81 real Filings, false rejects and layouts without "Item" headings; touched `section-extraction.md` (code version 2, `extraction_failed`) and `predecessor-pairing.md` (new reason and order).
+
+## [2026-12-30] ingest | Quality checks review
+- Updated `wiki/pages/data-quality-gates.md` (PR #40 review): the later-Item rule, joined Items, one transaction, no quadratic patterns, the stop only for a full `dbt build`, new count over 98 Filings (25 failing Sections, 29 before), known gaps.

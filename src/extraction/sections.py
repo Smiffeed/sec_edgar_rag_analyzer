@@ -12,8 +12,6 @@ import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
-from src.engine.filing_comparison import SCORED_SECTIONS
-
 EDGARTOOLS_VERSION = "6.7.0"  # the pin in pyproject.toml (group `extraction`); a test compares it with the installed one
 CODE_VERSION = f"2+edgartools-{EDGARTOOLS_VERSION}"  # raise the first number when this module changes what it stores
 
@@ -47,6 +45,14 @@ _SNIPPET_WORDS = 8  # words of the Section's start and end looked up in the docu
 _WORD = re.compile(r"[A-Za-z0-9]+")
 _NOT_ALNUM = re.compile(r"[^A-Za-z0-9]")
 _SKIP_WORDS = 3  # words skipped at a time when the first words of a Section are not found in the document
+# The end of a Section is looked for where its length says: from 75% of it to 125% of it after the start (the text of
+# edgartools is shorter or longer than the document by a few percent: tables, lost headlines), with a few hundred characters
+# of room on both sides.
+_LENGTH_MIN = 0.75
+_LENGTH_MAX = 1.25
+_ROOM_BEFORE = 100
+_ROOM_AFTER = 400
+_START_WORDS = 20  # words of the Section's text that count with the window before it: edgartools may keep the heading in the text
 _MAX_PLACES = 10  # places kept for one Section's start or end
 
 
@@ -139,15 +145,14 @@ def split_filing(document: str, form: str) -> Split:
 
 # --- Quality flags (issue #34): Python marks, dbt decides --------------------------------------------------------------------
 
-_TAG = re.compile(r"</?[A-Za-z][^>]*>|<!--.*?-->", re.DOTALL)
+_TAG = re.compile(r"</?[A-Za-z][^<>]*>|<!--.*?-->", re.DOTALL)  # [^<>]: an unclosed "<b" ends at the next "<", not at the end
 _BLOCK = "\x1e"  # marks the end of a block in the plain document; no stored filing holds it
-_BLOCK_TAG = re.compile(r"</?(?:p|div|br|tr|td|th|li|ul|ol|table|h[1-6]|hr|center)\b[^>]*>", re.IGNORECASE)
+_BLOCK_TAG = re.compile(r"</?(?:p|div|br|tr|td|th|li|ul|ol|table|h[1-6]|hr|center)\b[^<>]*>", re.IGNORECASE)
 _HTML_BLOCK = re.compile(r"<(?:p|div|br|tr|td|table)\b", re.IGNORECASE)
 _TERMINAL = ".!?:;)”’"
 _CLOSING = ".,;:)”’\"'"
 # A heading at the start of a line: "Item 7A." / "ITEM 7A QUANTITATIVE ..." / "Item 7A" alone, not "see Item 7A for details".
-_LINE_HEADING = re.compile(r"\s*item\s*(\d{1,2}[A-C]?)(?![0-9A-Za-z])(\s*\([A-Za-z]\))?(?=\s*(?:[.:\-–—]|$)|\s+[A-Z])", re.IGNORECASE)
-_PAGE_NUMBER = re.compile(r"(?:\.{3,}|\s)\s*\d+\s*$")  # a table of contents entry ends with its page
+_LINE_HEADING = re.compile(r"\s*item\s*(\d{1,2}[A-C]?)(?![0-9A-Za-z])(\s*\([A-Za-z]\))?(?=\s*(?:[.:\-–—]|$)|\s+(?-i:[A-Z]))", re.IGNORECASE)
 _AFTER_END = re.compile(r"\bitem\s*\d{1,2}[a-c]?(?![0-9a-z])|\bpart\s+(?:i{1,3}|iv)\b|\bsignatures?\b", re.IGNORECASE)
 
 # The usual title of each Item, as a pattern, one table per form (Item numbers differ between a 10-K and a 10-Q). Common
@@ -176,10 +181,20 @@ _TITLES = {
     },
 }
 _NUMBER = r"(?:part\s+(?:i{1,3}|iv)\W*)?(?:items?\s*\d{1,2}[a-c]?(?:\([a-z]\))?\W*)?"
-_TITLE_BLOCKS = {
-    form: {item: re.compile(rf"{_NUMBER}(?:{title})\W*(?:\(continued\)\W*)?", re.IGNORECASE) for item, title in titles.items()}
+_TITLE_TAIL = r"\W*(?:\(continued\)\W*)?"
+_TITLE_ONLY = {
+    form: {key: re.compile(rf"\W*(?:{title}){_TITLE_TAIL}", re.IGNORECASE) for key, title in titles.items()}
     for form, titles in _TITLES.items()
 }
+_TITLE_BLOCKS = {
+    form: {key: re.compile(rf"{_NUMBER}(?:{title}){_TITLE_TAIL}", re.IGNORECASE) for key, title in titles.items()}
+    for form, titles in _TITLES.items()
+}
+# "Items 1 and 2.", "ITEMS 7. AND 7A.", "Items 10, 11, 12 and 13": any joined numbers, only at the start of a block.
+_JOINED_ITEMS = re.compile(
+    r"items\s*(\d{1,2}[a-c]?(?![0-9a-z])(?:[\s.,&]*(?:and\s+)?\d{1,2}[a-c]?(?![0-9a-z]))+)", re.IGNORECASE
+)
+_PART_TWO_LINE = re.compile(r"\s*part\s+ii\b\W*(?:other\s+information)?\W*", re.IGNORECASE)
 
 
 def _heading_title(blocks: Sequence[str], form: str, items: Sequence[tuple[str, ...]]) -> bool:
@@ -187,24 +202,53 @@ def _heading_title(blocks: Sequence[str], form: str, items: Sequence[tuple[str, 
     return any(titles[item].fullmatch(block.strip()) for item in items if item in titles for block in blocks)  # no title: none counts
 
 
-def _order(section_id: SectionId) -> tuple:
-    item = section_id[-1]
-    return (*section_id[1:-1], int(item[:-1] if item[-1].isalpha() else item), item[-1] if item[-1].isalpha() else "")
+def _joined_numbers(block: str) -> set[str]:
+    """The Item numbers named by a block that starts with "Items 1 and 2"; none when it starts with anything else."""
+    found = _JOINED_ITEMS.match(block.lstrip())
+    return {number.upper() for number in re.findall(r"\d{1,2}[a-c]?", found.group(1), re.IGNORECASE)} if found else set()
+
+
+def _order(key: tuple[str, ...]) -> tuple:
+    """Sort key of an Item in _TITLES: the Part (10-Q) and the number, "7A" after "7"."""
+    item = key[-1]
+    return (*key[:-1], int(item[:-1] if item[-1].isalpha() else item), item[-1] if item[-1].isalpha() else "")
 
 
 def _later_items(form: str, section_id: SectionId) -> set[str]:
-    return {s[-1] for s in SCORED_SECTIONS[form] if _order(s) > _order(section_id)}
+    """Every later Item (scored or not): in a 10-K all of them, in a 10-Q those of the same Part."""
+    key = section_id[1:]
+    return {k[-1] for k in _TITLES[form] if k[:-1] == key[:-1] and _order(k) > _order(key)}
 
 
-def _has_later_heading(text: str, items: set[str]) -> bool:
+def _ends_with_page_number(rest: str) -> bool:
+    """A table of contents entry ends with its page, after spaces or three dots (no regular expression: a run of spaces is linear)."""
+    rest = rest.rstrip()
+    digits = len(rest) - len(rest.rstrip("0123456789"))
+    before = rest[:len(rest) - digits]
+    return 0 < digits and (before[-1:].isspace() or before.endswith("..."))
+
+
+def _opens_a_sentence_or_link(line_before: str) -> bool:
+    """The line before ends in an opening quote or in a lowercase word: what follows is the middle of a sentence."""
+    line_before = line_before.rstrip()
+    return line_before[-1] in "“‘(" or line_before.split()[-1][0].islower()
+
+
+def _has_later_heading(text: str, form: str, section_id: SectionId) -> bool:
+    items = _later_items(form, section_id)
+    part_two = form == "10-Q" and section_id[1] == "I"
     lines = [line for line in text.split("\n") if line.strip()]  # edgartools puts blank lines and link text on lines of their own
     for i, line in enumerate(lines):
+        if i + 1 < len(lines) and lines[i + 1].lstrip()[0] in _CLOSING:
+            continue  # a link: "See “Item 7A.” for ..."
+        after_a_sentence = i == 0 or lines[i - 1].rstrip()[-1] in _TERMINAL
         found = _LINE_HEADING.match(line)
-        if (
-            found and found.group(1).upper() in items and not _PAGE_NUMBER.search(line[found.end():])
-            and (i == 0 or lines[i - 1].rstrip()[-1] in _TERMINAL)  # not the middle of a sentence: "... see\nItem 7A"
-            and (i + 1 == len(lines) or lines[i + 1].lstrip()[0] not in _CLOSING)  # not a link: "See “Item 7A.” for ..."
-        ):
+        if found and found.group(1).upper() in items and not _ends_with_page_number(line[found.end():]):
+            # Mid-sentence ("... see\nItem 7A") unless the line holds only the Item number and its usual title.
+            title = _TITLE_ONLY[form].get((*section_id[1:-1], found.group(1).upper()))
+            if after_a_sentence or (title and title.fullmatch(line[found.end():]) and not _opens_a_sentence_or_link(lines[i - 1])):
+                return True
+        if part_two and _PART_TWO_LINE.fullmatch(line) and (after_a_sentence or not _opens_a_sentence_or_link(lines[i - 1])):
             return True
     return False
 
@@ -213,7 +257,7 @@ def _plain(document: str) -> str:
     """The document without tags, spaces collapsed; a block (paragraph, cell, line of a plain-text file) ends with _BLOCK."""
     if not _HTML_BLOCK.search(document[:300_000]):
         document = document.replace("\n", _BLOCK)  # a plain-text file: every line is a block
-    text = html.unescape(_TAG.sub(" ", _BLOCK_TAG.sub(_BLOCK, document)))
+    text = html.unescape(_TAG.sub("", _BLOCK_TAG.sub(_BLOCK, document)))  # an inline tag joins its text, as a browser shows it
     return re.sub(rf" ?{_BLOCK}[ {_BLOCK}]*", _BLOCK, re.sub(rf"[^\S{_BLOCK}]+", " ", text)).strip()
 
 
@@ -240,7 +284,7 @@ def _places(squashed: str, text: str) -> tuple[list[int], list[int]]:
             if len(starts) == _MAX_PLACES:
                 break
             before = len(ends)
-            for last in tail.finditer(squashed, found.start() + int(length * 0.75) - 100, found.start() + int(length * 1.25) + 400):
+            for last in tail.finditer(squashed, found.start() + int(length * _LENGTH_MIN) - _ROOM_BEFORE, found.start() + int(length * _LENGTH_MAX) + _ROOM_AFTER):
                 ends.append(last.end())
             if len(ends) > before:
                 starts.append(max(0, found.start() - len(" ".join(words[:skip])) - 1))
@@ -260,7 +304,7 @@ def flag_sections(document: str, form: str, split: Split) -> Split:
 
 def _flagged(plain: str, squashed: str, form: str, section_id: SectionId, section: Section) -> Section:
     flags = list(section.quality_flags)
-    if _has_later_heading(section.text, _later_items(form, section_id)):
+    if _has_later_heading(section.text, form, section_id):
         flags.append("later_item_heading")
     starts, ends = _places(squashed, section.text)
     if not ends:
@@ -269,20 +313,23 @@ def _flagged(plain: str, squashed: str, form: str, section_id: SectionId, sectio
         own = re.compile(rf"\bitem\s*{section_id[-1]}(?![0-9a-z])", re.IGNORECASE)
         own_title = [section_id[1:]]  # the key of this Item in _TITLES
         other_titles = [item for item in _TITLES[form] if item != own_title[0]]
-        first_words = len(" ".join(section.text.split()[:20]))
-        if not any(_has_own_heading(plain, start, first_words, own, form, own_title) for start in starts):
+        first_words = len(" ".join(section.text.split()[:_START_WORDS]))
+        if not any(_has_own_heading(plain, start, first_words, own, form, own_title, section_id[-1]) for start in starts):
             flags.append("no_start_heading")
         if not any(_has_end_heading(plain, end, form, other_titles) for end in ends):
             flags.append("no_end_heading")
     return replace(section, quality_flags=tuple(flags))
 
 
-def _has_own_heading(plain: str, start: int, first_words: int, own: re.Pattern, form: str, own_title: Sequence[tuple]) -> bool:
+def _has_own_heading(
+    plain: str, start: int, first_words: int, own: re.Pattern, form: str, own_title: Sequence[tuple], own_number: str
+) -> bool:
     if own.search(plain[max(0, start - START_WINDOW):start + first_words].replace(_BLOCK, " ")):
         return True
     low = plain.rfind(_BLOCK, 0, max(0, start - START_WINDOW)) + 1  # whole blocks: a title must be all a block holds
     high = plain.find(_BLOCK, start + first_words)
-    return _heading_title(plain[low:high if high != -1 else len(plain)].split(_BLOCK), form, own_title)
+    blocks = plain[low:high if high != -1 else len(plain)].split(_BLOCK)
+    return _heading_title(blocks, form, own_title) or any(own_number in _joined_numbers(block) for block in blocks)
 
 
 def _has_end_heading(plain: str, end: int, form: str, other_titles: Sequence[tuple]) -> bool:
@@ -291,4 +338,4 @@ def _has_end_heading(plain: str, end: int, form: str, other_titles: Sequence[tup
         return True
     high = plain.find(_BLOCK, end + END_WINDOW)
     blocks = plain[end:high if high != -1 else len(plain)].split(_BLOCK)[1:]  # the first block is the rest of the Section's last
-    return _heading_title(blocks, form, other_titles)
+    return _heading_title(blocks, form, other_titles) or any(_joined_numbers(block) for block in blocks)
