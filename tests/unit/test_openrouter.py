@@ -8,6 +8,7 @@ from src.adapters.openrouter import (
     MissingSettings,
     OpenRouterError,
     OpenRouterSettings,
+    load_annotation_settings,
     load_settings,
     openrouter_client,
 )
@@ -341,3 +342,16 @@ def test_an_empty_or_placeholder_url_means_the_default(url):
 def test_a_price_that_is_not_a_number_names_its_variable():
     with pytest.raises(ValueError, match="LLM_INPUT_PRICE_PER_MILLION"):
         load_settings({**ENV, "LLM_INPUT_PRICE_PER_MILLION": "cheap"})
+
+
+def test_the_model_and_the_prices_load_without_a_key():
+    env = {name: value for name, value in ENV.items() if name != "LLM_API_KEY"}
+    assert load_annotation_settings(env) == AnnotationSettings("openai/gpt-4o-mini", 0.15, 0.60)
+    assert load_annotation_settings(env, budget_cap_usd=0.01).budget_cap_usd == 0.01
+
+
+def test_the_free_settings_still_name_every_missing_model_and_price_but_not_the_key():
+    with pytest.raises(MissingSettings) as error:
+        load_annotation_settings({})
+    message = str(error.value)
+    assert all(name in message for name in ENV if name != "LLM_API_KEY") and "LLM_API_KEY" not in message

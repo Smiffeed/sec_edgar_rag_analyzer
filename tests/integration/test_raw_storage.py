@@ -178,7 +178,7 @@ def test_a_database_not_named_test_is_refused(conn):
 
 
 def test_several_connections_applying_the_schema_at_once_all_succeed(conn):
-    conn.execute("DROP SCHEMA IF EXISTS raw, staging CASCADE")
+    conn.execute("DROP SCHEMA IF EXISTS raw, staging, marts CASCADE")
     conn.execute("DROP EXTENSION IF EXISTS vector CASCADE")
     conn.commit()
     workers = 6

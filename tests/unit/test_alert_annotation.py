@@ -11,7 +11,9 @@ from src.engine.alert_annotation import (
     LlmResponse,
     SectionChangeInput,
     annotate_alerts,
+    estimate_calls,
     estimate_tokens,
+    plan_calls,
 )
 from src.engine.passage_alignment import Passage, align_passages
 
@@ -618,3 +620,23 @@ def test_a_cap_too_small_for_any_passage_text_makes_no_call(cap):
     with pytest.raises(ValueError, match="no room"):
         annotate([change(), change("b")], client, ledger, settings(input_cap_tokens=cap))
     assert client.prompts == [] and ledger.spent == 0 and ledger.results == {}
+
+
+def test_the_estimate_the_step_prints_is_the_one_the_budget_guard_refuses_with():
+    """`estimate_calls` is the one calculation: the free run prints it and annotate_alerts checks the cap with it."""
+    changes = [SectionChangeInput(f"a{n}", ("10-K", "1A"), (ADDED, MODIFIED)) for n in range(3)]
+    ledger = MemoryLedger(spent=1.0)
+    ledger.results[plan_calls(changes, settings())[0].key] = "cached"  # one of the three is already paid
+    plans = plan_calls(changes, settings())
+    calls, estimate = estimate_calls(plans, ledger, settings())
+    assert calls == 2 and estimate > 0
+    with pytest.raises(BudgetExceeded) as raised:
+        annotate(changes, lambda prompt: pytest.fail("no call"), ledger, settings(budget_cap_usd=1.0 + estimate - 2**-20))
+    assert raised.value.estimate_usd == estimate
+    annotate(changes, lambda prompt: LlmResponse("{}", MODEL, 0.0), ledger, settings(budget_cap_usd=1.0 + estimate))  # exactly at the cap runs
+
+
+def test_a_plan_has_the_prompt_the_flag_and_the_cache_key_of_the_call():
+    (plan,) = plan_calls([SectionChangeInput("a", ("10-K", "1A"), (ADDED,))], settings())
+    assert (plan.key.accession_number, plan.key.section_id, plan.key.model_id) == ("a", ("10-K", "1A"), MODEL)
+    assert plan.truncated is False and plan.key.input_truncated is False and "new cyber risk" in plan.prompt

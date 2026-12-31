@@ -15,7 +15,7 @@ def connect_test_database(url):
         name = connection.info.dbname
         connection.close()
         raise RuntimeError(f"Refusing to reset schemas in database {name!r}: it must be named 'test'")
-    connection.execute("DROP SCHEMA IF EXISTS raw, staging CASCADE")
+    connection.execute("DROP SCHEMA IF EXISTS raw, staging, marts CASCADE")
     apply_schema(connection)
     return connection
 
