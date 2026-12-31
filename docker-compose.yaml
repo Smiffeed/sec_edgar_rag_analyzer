@@ -188,7 +188,7 @@ services:
       context: .
       dockerfile: Dockerfile.ui
     ports:
-      - "8501:8501"
+      - "127.0.0.1:8501:8501"  # localhost only: the page has no login, uses the LLM key and starts downloads
     volumes:
       - ${AIRFLOW_PROJ_DIR:-.}:/app
     environment:
@@ -197,7 +197,7 @@ services:
   chroma:
     image: chromadb/chroma:latest
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - chroma-db-volume:/chroma/chroma
 
