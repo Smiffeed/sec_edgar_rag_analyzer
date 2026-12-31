@@ -45,6 +45,7 @@ finally:
     sys.path[:] = saved_path
 
 import pipeline_commands as commands
+import yaml
 
 from airflow.sdk import Asset
 
@@ -246,9 +247,11 @@ def test_compose_has_no_celery_and_the_image_holds_no_secret():
     assert not any(".env" in line and line.startswith("!") for line in ignore)  # no image holds .env
 
 
-def test_the_api_is_published_on_localhost_only():
-    ports = re.findall(r'^\s*- "([^"]*:8080)"', (DAGS.parents[1] / "docker-compose.yaml").read_text(), re.MULTILINE)
-    assert ports == ["127.0.0.1:${AIRFLOW_PORT:-8080}:8080"]  # the login and the JWT secret are the defaults of a private machine
+def test_every_port_is_published_on_localhost_only():
+    services = yaml.safe_load((DAGS.parents[1] / "docker-compose.yaml").read_text())["services"]
+    ports = [(name, str(port)) for name, service in services.items() for port in service.get("ports", [])]
+    assert {"airflow-apiserver", "streamlit", "chroma", "sec-db"} <= {name for name, _ in ports}
+    assert [p for p in ports if not p[1].startswith("127.0.0.1:")] == []  # default logins, or none at all
 
 
 def test_the_old_dag_takes_its_sec_requests_from_the_same_pool():

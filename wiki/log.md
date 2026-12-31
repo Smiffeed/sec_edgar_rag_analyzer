@@ -97,3 +97,6 @@
 
 ## [2026-12-31] ingest | Review fixes of PR #48 (issue #43)
 - Updated `wiki/pages/airflow-dags.md`: a stopped task stops its command, loopback-only API and its default login, `check_failed_filings`, a 403 exits 1, limits (paying spellings, `up -d`, call in flight, missing pool, trigger by hand), first start on a machine with an older project, what was shown in Compose
+
+## [2027-01-01] ingest | Limits for workers, loopback for every port
+- New `docs/agents/worker-limits.md`; `wiki/pages/airflow-dags.md`: the chat page and Chroma are on the loopback too; `.agents/`: the old teaching instructions and handovers are gone
