@@ -1,11 +1,12 @@
 """The two DAGs of issue #43: they import, their steps run in order, and each step is one command of the repository.
 
-Needs Airflow (the version of the image, apache/airflow:3.1.8). CI sets REQUIRE_AIRFLOW=1: a missing Airflow fails there.
+Needs the Airflow of the image (the version in the FROM line of Dockerfile.airflow; uv.lock pins another one, whose DagBag
+differs, so the test skips there). CI runs it in its own environment with REQUIRE_AIRFLOW=1: another or no Airflow fails.
 """
 
 import itertools
 import os
-import subprocess
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -24,12 +25,17 @@ sys.path.insert(0, str(DAGS))  # the DAG files import pipeline_commands, as in t
 ROOT = str(Path(__file__).parents[2])
 saved_path = list(sys.path)
 sys.path[:] = [p for p in sys.path if p not in ("", ".", ROOT)]
+IMAGE_AIRFLOW = re.search(r"^FROM apache/airflow:(\S+)", (Path(ROOT) / "Dockerfile.airflow").read_text(), re.MULTILINE).group(1)
 try:
-    import airflow.sdk  # noqa: F401
+    import airflow
+    import airflow.sdk
+
+    if airflow.__version__ != IMAGE_AIRFLOW:
+        raise ImportError(f"Airflow {airflow.__version__} is installed, the image has {IMAGE_AIRFLOW}")
 except ImportError:
     if REQUIRED:
         raise
-    pytest.skip("Airflow is not installed", allow_module_level=True)
+    pytest.skip("the Airflow of the image is not installed", allow_module_level=True)
 finally:
     sys.path[:] = saved_path
 
@@ -54,12 +60,19 @@ def ran(monkeypatch):
     """Every command a task runs, instead of running it; `codes` sets the exit code of a command by its last words."""
     commands_run, codes = [], {}
 
-    def fake(command, cwd, env, check):
-        commands_run.append((command, env))
-        code = next((c for tail, c in codes.items() if tuple(command[-len(tail):]) == tail), 0)
-        return subprocess.CompletedProcess(command, code)
+    class Child:
+        def __init__(self, command, cwd, env, stdout, stderr, text):
+            commands_run.append((command, env))
+            self.stdout = iter(["a line of output\n"])
+            self.returncode = next((c for tail, c in codes.items() if tuple(command[-len(tail):]) == tail), 0)
 
-    monkeypatch.setattr(commands.subprocess, "run", fake)
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(commands.subprocess, "Popen", Child)
     return commands_run, codes
 
 

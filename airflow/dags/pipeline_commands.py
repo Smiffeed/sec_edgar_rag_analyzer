@@ -40,7 +40,11 @@ def child_env(command: list[str], env=os.environ) -> dict[str, str]:
 def run(command: list[str], ok: tuple[int, ...] = (0,)) -> int:
     """Run the command, its output in the task log. An exit code outside `ok` fails the task, with no retry."""
     print("+", " ".join(command), flush=True)  # the arguments only, never the environment
-    code = subprocess.run(command, cwd=WORKDIR, env=child_env(command), check=False).returncode  # a list, no shell
+    # stdout and stderr in one stream, line by line into the task log (a child's own output does not reach it otherwise)
+    with subprocess.Popen(command, cwd=WORKDIR, env=child_env(command), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as child:  # a list, no shell
+        for line in child.stdout:
+            print(line, end="", flush=True)
+    code = child.returncode
     if code not in ok:
         raise AirflowFailException(f"exit {code}: {' '.join(command)}")
     return code

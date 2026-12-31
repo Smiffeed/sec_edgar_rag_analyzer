@@ -100,6 +100,19 @@ You can trigger the pipeline entirely from the Streamlit UI without touching Air
 
 Alternatively, you can manage DAGs manually by navigating to the Airflow Webserver at **http://localhost:8080** (Login: `airflow` / `airflow`).
 
+### 4. Change Alerts: the two DAGs `ingest_company` and `process_changes`
+
+`ingest_company` downloads one company's Filings from SEC and extracts their Sections; it then starts `process_changes`, which pairs, scores, aligns and builds `marts.change_alerts`. Before the first start, create the folder for the stored Filings (it must belong to you, `AIRFLOW_UID`), and once, put the embedding model (about 1.3 GB, it is not in the image) into its volume:
+
+```bash
+mkdir -p data/filings airflow/logs
+docker compose up -d --build
+docker compose run --rm --no-deps airflow-cli bash -c '/opt/pipeline/bin/python -c "from huggingface_hub import snapshot_download; from src.adapters.embedder import MODEL_ID, REVISION; snapshot_download(MODEL_ID, revision=REVISION)"'
+docker compose exec airflow-scheduler airflow dags trigger ingest_company --conf '{"cik": 12927, "start_year": 2022}'
+```
+
+`EMAIL` and `COMPANY` of `.env` are the contact SEC asks for. The summaries of the alerts are free (a report of the calls and the estimated cost) until `ANNOTATE_PAY=true` is set in `.env` (see `.env.example`). Redis, the Celery worker and Flower are gone: Airflow runs with the LocalExecutor.
+
 ## 📊 Evaluation & Telemetry Dashboard
 
 Once your pipeline finishes indexing a new ticker, you can ask questions in the Streamlit interface. 

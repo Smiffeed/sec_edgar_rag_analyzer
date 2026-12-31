@@ -91,3 +91,6 @@
 
 ## [2026-12-31] ingest | Review fixes of PR #47 (issue #42)
 - Updated `wiki/pages/change-alerts.md` (limits of the guarantees: killed run, lost database, overrun of the cap, cost of 0, stopped build, passages hash, real token count)
+
+## [2026-12-31] ingest | Airflow DAGs (issue #43)
+- New `wiki/pages/airflow-dags.md`: the two DAGs, exit-code rules, pool, paying setting, Asset event grouping, CPU torch image and why it differs from the lock, CI check, real Compose run with times; updated `ingestion-and-backfill.md`

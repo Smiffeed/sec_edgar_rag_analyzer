@@ -35,8 +35,6 @@ jobs:
         run: |
           uv venv
           uv pip install --group extraction ruff bandit pytest unstructured
-          # The Airflow of the image (Dockerfile.airflow), so the DAG import test uses what runs in production
-          uv pip install "apache-airflow==3.1.8" --constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.1.8/constraints-3.12.txt
 
         # The Linter: Check for messy code and formatting errors
       - name: Lint with ruff
@@ -48,12 +46,20 @@ jobs:
         run: |
           uv run bandit -r src/ -ll
 
-      # The unit tests: every test in the tests folder, among them the import of the two DAGs (a missing Airflow fails)
+      # The unit tests: every test in the tests folder
       - name: Run pytest
+        run: |
+          uv run pytest tests
+
+      # The two DAGs import and keep their order, in the Airflow of the image (uv.lock pins another version, so the step
+      # above skips them); the test fails when the version here differs from the FROM line of Dockerfile.airflow
+      - name: Import the DAGs with the Airflow of the image
         env:
           REQUIRE_AIRFLOW: "1"
         run: |
-          uv run pytest tests
+          uv venv /tmp/airflow-venv
+          uv pip install --python /tmp/airflow-venv/bin/python "apache-airflow==3.1.8" pytest --constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.1.8/constraints-3.12.txt
+          /tmp/airflow-venv/bin/python -m pytest tests/unit/test_airflow_dags.py
 
   integration:
     runs-on: ubuntu-latest
