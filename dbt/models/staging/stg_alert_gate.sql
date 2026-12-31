@@ -3,6 +3,7 @@
 -- the current Change Score count: input_hash is the hash of the same pair of Section texts in both raw tables.
 -- A Change Score is current only when it was made for the Predecessor dbt gives now and its input_hash is the hash of the
 -- Section texts now in raw.sections, both sides; otherwise it is stale and has no row (like a score for an older Predecessor).
+-- in_enrichment_scope: the Filing is inside the Enrichment Scope (stg_enrichment_filings); a row outside is listed and never passes.
 -- A row whose text is missing on one side (new or dropped Section) has no hash to compare; it is Not comparable and never passes.
 -- The hash below must stay equal to `input_hash` in src/section_changes/common.py: SHA-256 over each text's 8-byte big-endian
 -- length in bytes followed by its UTF-8 bytes (a test with an emoji and an accented letter fails when they differ).
@@ -19,6 +20,8 @@ scored as (
         change.predecessor_accession_number,
         change.not_comparable_reason,
         score.change_score,
+        score.input_hash,
+        scope.accession_number is not null as in_enrichment_scope,
         scored_section.score_threshold,
         coalesce(passage_words.changed_words, 0) as changed_words
     from {{ ref('stg_section_changes') }} as change
@@ -27,6 +30,7 @@ scored as (
         and score.section_id = change.section_id
         and score.predecessor_accession_number = change.predecessor_accession_number
     inner join {{ ref('scored_sections') }} as scored_section on scored_section.section_id = change.section_id
+    left join {{ ref('stg_enrichment_filings') }} as scope on scope.accession_number = change.accession_number
     left join {{ source('raw', 'sections') }} as current_section
         on current_section.accession_number = change.accession_number
         and current_section.section_id = change.section_id
@@ -49,6 +53,7 @@ scored as (
 select
     *,
     not_comparable_reason is null
+        and in_enrichment_scope
         and change_score >= cast(score_threshold as double precision)
         and changed_words >= {{ var('min_changed_words') }} as passes_alert_gate
 from scored

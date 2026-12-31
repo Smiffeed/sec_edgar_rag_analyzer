@@ -6,16 +6,24 @@ profile: sec_edgar
 flags:
   send_anonymous_usage_stats: false
 
-# dbt writes only `staging` (and later `marts`); `raw` belongs to Python (ADR 0002).
+# dbt writes only `staging` and `marts`; `raw` belongs to Python (ADR 0002), so a full refresh never touches a paid result.
 models:
   sec_edgar:
     staging:
       +materialized: view
+    marts:
+      +materialized: table
+      +schema: marts
 
 seeds:
   sec_edgar:
     # Replaced on every run: dbt loads a seed into its existing table, which fails when the CSV gained a column (score_threshold).
     scored_sections:
+      +full_refresh: true
+    # Same reason: the seed may gain a column later (the Watchlist part comes with the UI). Replacing a seed drops the views that read
+    # it, and two replaced at once, or one replaced while stg_filings is replaced, deadlock on the views they share (seen in 1 of 6
+    # builds): that is why profiles.yml runs one thread.
+    enrichment_scope:
       +full_refresh: true
 
 # The score threshold is per Section id, in the seed scored_sections. Placeholder until the evaluation tunes it; inclusive.

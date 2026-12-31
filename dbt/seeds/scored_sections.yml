@@ -38,3 +38,31 @@ seeds:
           - accepted_values:
               arguments:
                 values: ['fail', 'warn']
+
+  - name: enrichment_scope
+    description: >
+      The development part of the Enrichment Scope (glossary): the companies, by CIK, whose Filings can raise Change Alerts, and the
+      first fiscal year that can (inclusive). A Filing outside it is scored but never aligned or alerted (stg_enrichment_filings). The
+      Watchlist part comes with the UI. Replaced on every run (full_refresh), like scored_sections: a later column would not load into the old table.
+      After changing it run `dbt build`, never `dbt seed` alone: the views that read it are dropped and only a build makes them again.
+    columns:
+      - name: cik
+        data_tests:
+          - not_null
+          - unique
+      - name: company
+        data_tests:
+          - not_null
+      - name: start_year
+        data_tests:
+          - not_null
+
+  - name: alert_categories
+    description: >
+      The closed list of categories of a Change Alert. Mirrors CATEGORIES in src/engine/alert_annotation.py; a unit test fails when the
+      two differ, and the test change_alert_categories_known fails when the mart holds another.
+    columns:
+      - name: category
+        data_tests:
+          - not_null
+          - unique

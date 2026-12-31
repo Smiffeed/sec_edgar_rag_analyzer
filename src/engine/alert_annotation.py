@@ -250,6 +250,44 @@ def _call_estimate(prompt: str, settings: AnnotationSettings) -> float:
     return (input_cost + settings.max_output_tokens * settings.output_price_per_million) / 1e6
 
 
+class CallPlan(NamedTuple):
+    change: SectionChangeInput
+    prompt: str
+    truncated: bool
+    key: CacheKey
+
+
+def plan_calls(changes: Iterable[SectionChangeInput], settings: AnnotationSettings) -> list[CallPlan]:
+    """The prompt, the truncation flag and the cache key of each Section Change, in input order; no call, no ledger.
+
+    Raises ValueError for a Section Change without passages or when the input cap leaves no room for any passage text.
+    """
+    changes = list(changes)
+    if any(not change.passages for change in changes):
+        raise ValueError("Every Section Change needs at least one passage")
+    plans = []
+    for change in changes:
+        prompt, truncated = _fit(change, settings.input_cap_tokens)
+        key = CacheKey(
+            change.accession_number,
+            change.section_id,
+            hashlib.sha256(prompt.encode("utf-8", "surrogatepass")).hexdigest(),
+            settings.model_id,
+            truncated,
+        )
+        plans.append(CallPlan(change, prompt, truncated, key))
+    return plans
+
+
+def estimate_calls(plans: Iterable[CallPlan], ledger: Ledger, settings: AnnotationSettings) -> tuple[int, float]:
+    """How many calls the plans need (one per cache key the ledger does not hold) and what they are estimated to cost.
+
+    The one calculation: the budget guard of annotate_alerts checks the cap with it and the step prints it.
+    """
+    uncached = {plan.key: plan.prompt for plan in plans if ledger.lookup(plan.key) is None}
+    return len(uncached), sum(_call_estimate(prompt, settings) for prompt in uncached.values())
+
+
 def annotate_alerts(
     changes: Iterable[SectionChangeInput],
     client: LlmClient,
@@ -265,22 +303,8 @@ def annotate_alerts(
     already produced. Raises ValueError, before any call, for a Section Change without passages or when the
     input cap leaves no room for any passage text.
     """
-    changes = list(changes)
-    if any(not change.passages for change in changes):
-        raise ValueError("Every Section Change needs at least one passage")
-    plans = []
-    for change in changes:
-        prompt, truncated = _fit(change, settings.input_cap_tokens)
-        key = CacheKey(
-            change.accession_number,
-            change.section_id,
-            hashlib.sha256(prompt.encode("utf-8", "surrogatepass")).hexdigest(),
-            settings.model_id,
-            truncated,
-        )
-        plans.append((change, prompt, truncated, key))
-    uncached = {key: prompt for _, prompt, _, key in plans if ledger.lookup(key) is None}
-    estimate = sum(_call_estimate(prompt, settings) for prompt in uncached.values())
+    plans = plan_calls(changes, settings)
+    _, estimate = estimate_calls(plans, ledger, settings)
     if not ((spent := ledger.spent_usd()) + estimate <= settings.budget_cap_usd):  # also refuses NaN
         raise BudgetExceeded(spent, estimate, settings.budget_cap_usd)
     alerts, rejections = [], []

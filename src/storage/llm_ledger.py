@@ -1,4 +1,5 @@
-"""The stored Ledger (the port in src/engine/alert_annotation.py): paid LLM results and their cost in `raw.llm_results`.
+"""The stored Ledger (the port in src/engine/alert_annotation.py): paid LLM results and their cost in `raw.llm_results`,
+and which of them is the latest of each Section Change in `raw.llm_current`.
 
 Every call runs in its own transaction and commits before it returns, so money already spent is never lost to a
 later rollback. A connection that already has a transaction open is refused for the same reason, and because a
@@ -58,4 +59,14 @@ class PostgresLedger:
             "ON CONFLICT (accession_number, section_id, prompt_hash, model_id, input_truncated) "
             "DO UPDATE SET cost_usd = raw.llm_results.cost_usd + EXCLUDED.cost_usd RETURNING 1",
             (*_key_values(key), Jsonb(data), cost_usd),
+        )
+
+    def mark_current(self, key: CacheKey, input_hash: str) -> None:
+        """Say that the result under `key` is the latest of its Section Change, made for the Change Score with this `input_hash`."""
+        self._run(
+            "INSERT INTO raw.llm_current (accession_number, section_id, prompt_hash, model_id, input_truncated, input_hash) "
+            "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (accession_number, section_id) DO UPDATE SET "
+            "prompt_hash = EXCLUDED.prompt_hash, model_id = EXCLUDED.model_id, input_truncated = EXCLUDED.input_truncated, "
+            "input_hash = EXCLUDED.input_hash RETURNING 1",
+            (*_key_values(key), input_hash),
         )

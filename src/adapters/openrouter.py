@@ -53,15 +53,15 @@ class OpenRouterSettings:
             raise ValueError("LLM_API_KEY must be printable ASCII without spaces or line breaks")
 
 
-def load_settings(env: Mapping[str, str] | None = None, **annotation_overrides) -> OpenRouterSettings:
-    """Read LLM_URL (optional), LLM_API_KEY, LLM_MODEL and the two LLM_*_PRICE_PER_MILLION variables."""
+def _load(env: Mapping[str, str] | None, required: tuple[str, ...], annotation_overrides: dict):
+    """The reader of the variables and the annotation settings, once every name in `required` is filled in."""
     env = os.environ if env is None else env
 
     def value(name: str) -> str:
         text = env.get(name, "").strip()
         return "" if text in _PLACEHOLDERS else text
 
-    missing = [name for name in _REQUIRED if not value(name)]
+    missing = [name for name in required if not value(name)]
     if missing:
         raise MissingSettings(f"Missing environment variables: {', '.join(missing)}. See .env.example.")
 
@@ -74,7 +74,18 @@ def load_settings(env: Mapping[str, str] | None = None, **annotation_overrides) 
     annotation = AnnotationSettings(
         value("LLM_MODEL"), price("LLM_INPUT_PRICE_PER_MILLION"), price("LLM_OUTPUT_PRICE_PER_MILLION")
     )
-    return OpenRouterSettings(value("LLM_URL") or DEFAULT_URL, value("LLM_API_KEY"), replace(annotation, **annotation_overrides))
+    return value, replace(annotation, **annotation_overrides)
+
+
+def load_annotation_settings(env: Mapping[str, str] | None = None, **annotation_overrides) -> AnnotationSettings:
+    """LLM_MODEL and the two LLM_*_PRICE_PER_MILLION variables, without the key: what an estimate needs (the free run of `annotate`)."""
+    return _load(env, _REQUIRED[1:], annotation_overrides)[1]
+
+
+def load_settings(env: Mapping[str, str] | None = None, **annotation_overrides) -> OpenRouterSettings:
+    """Read LLM_URL (optional), LLM_API_KEY, LLM_MODEL and the two LLM_*_PRICE_PER_MILLION variables."""
+    value, annotation = _load(env, _REQUIRED, annotation_overrides)
+    return OpenRouterSettings(value("LLM_URL") or DEFAULT_URL, value("LLM_API_KEY"), annotation)
 
 
 def _post(url: str, headers: dict[str, str], body: bytes) -> tuple[int, bytes]:

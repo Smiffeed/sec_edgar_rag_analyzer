@@ -8,3 +8,5 @@ sources:
       - name: sections
       - name: change_scores
       - name: passages
+      - name: llm_results
+      - name: llm_current

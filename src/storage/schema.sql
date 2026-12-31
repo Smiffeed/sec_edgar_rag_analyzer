@@ -91,3 +91,16 @@ CREATE TABLE IF NOT EXISTS raw.llm_results (
     cost_usd         double precision NOT NULL CHECK (cost_usd >= 0),
     PRIMARY KEY (accession_number, section_id, prompt_hash, model_id, input_truncated)
 );
+
+-- Which result is the latest of each Section Change: its cache key in raw.llm_results and the input_hash of the Change Score it was
+-- made for. Only Python knows the prompt, so only Python can say; dbt joins this to the results and shows one only when the
+-- input_hash is the current Change Score's (stg_annotation_results). Written by src/storage/llm_ledger.py, like llm_results.
+CREATE TABLE IF NOT EXISTS raw.llm_current (
+    accession_number text    NOT NULL,
+    section_id       text    NOT NULL,
+    prompt_hash      text    NOT NULL,
+    model_id         text    NOT NULL,
+    input_truncated  boolean NOT NULL,
+    input_hash       text    NOT NULL,
+    PRIMARY KEY (accession_number, section_id)
+);
