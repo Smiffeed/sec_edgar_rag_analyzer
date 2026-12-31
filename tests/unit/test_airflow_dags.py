@@ -273,7 +273,7 @@ PARENT = """
 import signal, sys
 sys.path.insert(0, {dags!r})
 if {handler}:
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))  # what Airflow does: the signal raises in the reading loop
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))  # not Airflow's own handler (it returns, SIGKILL follows): a signal that raises in the reading loop
 import pipeline_commands
 pipeline_commands.WORKDIR = "/"
 pipeline_commands.run(["sh", "-c", "echo $$ > {pidfile}; exec sleep 120"])
