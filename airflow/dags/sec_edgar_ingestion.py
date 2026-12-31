@@ -33,7 +33,8 @@ with DAG(
     task_ingest = PythonOperator(
         task_id='download_sec_filings',
         python_callable=download_filings,
-        op_kwargs={'ticker': "{{ params.ticker }}"}
+        op_kwargs={'ticker': "{{ params.ticker }}"},
+        pool="sec_requests"  # one slot for every task that calls SEC
     )
 
     # Parse and Vectorize

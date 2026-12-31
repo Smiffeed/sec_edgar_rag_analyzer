@@ -71,11 +71,11 @@ cp .env.example .env
 
 Open the `.env` file and populate it with your API keys and configuration:
 ```properties
-OPENROUTER_API_KEY=your_openrouter_key
+LLM_API_KEY=your_openrouter_key
 EMAIL=your_email@example.com
 COMPANY=YourCompanyName
-# Airflow UID is typically set to 50000 by default, or your local user ID
-AIRFLOW_UID=50000
+# your own user id (run `id -u`): the containers write to data/filings as this user
+AIRFLOW_UID=1000
 ```
 
 > [!NOTE]  
@@ -89,6 +89,8 @@ Start the entire multi-container architecture (Airflow Scheduler, Webserver, Pos
 docker compose up -d --build
 ```
 
+After a change in `src/` or `dbt/`, run `docker compose up -d --build` again: both are inside the image (only `airflow/dags` is mounted).
+
 ### 3. Initialize the Pipeline
 
 You can trigger the pipeline entirely from the Streamlit UI without touching Airflow!
@@ -99,6 +101,19 @@ You can trigger the pipeline entirely from the Streamlit UI without touching Air
 4. The UI will seamlessly lock onto the Airflow REST API and display a live loading tracker as your pipeline runs through ingestion, parsing, vectorization, and evaluation.
 
 Alternatively, you can manage DAGs manually by navigating to the Airflow Webserver at **http://localhost:8080** (Login: `airflow` / `airflow`).
+
+### 4. Change Alerts: the two DAGs `ingest_company` and `process_changes`
+
+`ingest_company` downloads one company's Filings from SEC and extracts their Sections; it then starts `process_changes`, which pairs, scores, aligns and builds `marts.change_alerts`. Before the first start, create the folder for the stored Filings (it must belong to you, `AIRFLOW_UID`), and once, put the embedding model (about 1.3 GB, it is not in the image) into its volume:
+
+```bash
+mkdir -p data/filings airflow/logs
+docker compose up -d --build
+docker compose run --rm --no-deps airflow-cli bash -c '/opt/pipeline/bin/python -c "from huggingface_hub import snapshot_download; from src.adapters.embedder import MODEL_ID, REVISION; snapshot_download(MODEL_ID, revision=REVISION)"'
+docker compose exec airflow-scheduler airflow dags trigger ingest_company --conf '{"cik": 12927, "start_year": 2022}'
+```
+
+`EMAIL` and `COMPANY` of `.env` are the contact SEC asks for. The summaries of the alerts are free (a report of the calls and the estimated cost) until `ANNOTATE_PAY=true` is set in `.env` (see `.env.example`). Redis, the Celery worker and Flower are gone: Airflow runs with the LocalExecutor.
 
 ## 📊 Evaluation & Telemetry Dashboard
 

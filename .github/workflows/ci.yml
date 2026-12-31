@@ -51,6 +51,16 @@ jobs:
         run: |
           uv run pytest tests
 
+      # The two DAGs import and keep their order, in the Airflow of the image (uv.lock pins another version, so the step
+      # above skips them); the test fails when the version here differs from the FROM line of Dockerfile.airflow
+      - name: Import the DAGs with the Airflow of the image
+        env:
+          REQUIRE_AIRFLOW: "1"
+        run: |
+          uv venv /tmp/airflow-venv
+          uv pip install --python /tmp/airflow-venv/bin/python "apache-airflow==3.1.8" pytest --constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.1.8/constraints-3.12.txt
+          /tmp/airflow-venv/bin/python -m pytest tests/unit/test_airflow_dags.py
+
   integration:
     runs-on: ubuntu-latest
 
@@ -119,6 +129,10 @@ jobs:
       packages: write
 
     steps:
+    # The runner has about 14 GB free; the image build peaks near 11 GB. Remove preinstalled tools this repository does not use.
+    - name: Free disk space
+      run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+
     - name: Checkout Code
       uses: actions/checkout@v4
 
