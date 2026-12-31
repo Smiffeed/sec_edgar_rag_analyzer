@@ -7,8 +7,10 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+RUN mkdir -p /opt/pipeline && chown airflow:0 /opt/pipeline
 
 USER airflow
+# The old DAG sec_edgar_ingestion runs in Airflow's own environment; it goes when the chat is replaced.
 RUN pip install --no-cache-dir \
     sec_edgar_downloader \
     chromadb \
@@ -19,3 +21,17 @@ RUN pip install --no-cache-dir \
 # Pre-download the NLP model to not crash unstructured lib
 RUN python -m spacy download en_core_web_sm
 
+# The pipeline commands (python -m src..., dbt) run in their own environment, installed from uv.lock apart from Airflow's
+# packages (the lock and this base image pin different versions of Airflow). The embedding model is not part of the image:
+# it lives in the volume at HF_HOME.
+COPY --from=ghcr.io/astral-sh/uv:0.11.28 /uv /usr/local/bin/uv
+COPY --chown=airflow:0 pyproject.toml uv.lock /opt/pipeline-lock/
+RUN UV_PROJECT_ENVIRONMENT=/opt/pipeline UV_PYTHON_DOWNLOADS=never UV_CACHE_DIR=/tmp/uv-cache \
+    uv sync --locked --no-install-project --project /opt/pipeline-lock \
+    --only-group integration --only-group dbt --only-group extraction --only-group embeddings \
+    && rm -rf /tmp/uv-cache
+
+COPY --chown=airflow:0 src /opt/airflow/src
+COPY --chown=airflow:0 dbt /opt/airflow/dbt
+RUN mkdir -p /opt/airflow/hf /opt/airflow/filings && chmod -R g+rwX /opt/airflow/hf /opt/airflow/filings
+ENV HF_HOME=/opt/airflow/hf

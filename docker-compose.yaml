@@ -1,22 +1,21 @@
 x-airflow-common:
   &airflow-common
-  # In order to add custom dependencies or upgrade provider distributions you can use your extended image.
-  # Comment the image line, place your Dockerfile in the directory where you placed the docker-compose.yaml
-  # and uncomment the "build" line below, Then run `docker-compose build` to build the images.
-  image: ghcr.io/smiffeed/sec-edgar-ci-pipeline:latest
-  # build: .
+  # The published image; `docker compose build` builds it from Dockerfile.airflow instead.
+  image: ${AIRFLOW_IMAGE:-ghcr.io/smiffeed/sec-edgar-ci-pipeline:latest}
+  build:
+    context: .
+    dockerfile: Dockerfile.airflow
   env_file:
-    - ${ENV_FILE_PATH:-.env}
+    - path: ${ENV_FILE_PATH:-.env}
+      required: false # `docker compose up -d sec-db` and `config` work before .env exists
   networks:
     - default
   environment:
     &airflow-common-env
     PYTHONPATH: '/opt/airflow/'
-    AIRFLOW__CORE__EXECUTOR: CeleryExecutor
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
     AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
     AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
-    AIRFLOW__CELERY__RESULT_BACKEND: db+postgresql://airflow:airflow@postgres/airflow
-    AIRFLOW__CELERY__BROKER_URL: redis://:@redis:6379/0
     AIRFLOW__CORE__FERNET_KEY: ''
     AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'true'
     AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
@@ -35,19 +34,27 @@ x-airflow-common:
     _PIP_ADDITIONAL_REQUIREMENTS: ''
     # The following line can be used to set a custom config file, stored in the local config folder
     AIRFLOW_CONFIG: '/opt/airflow/config/airflow.cfg'
+    # The pipeline steps reach sec-db by its service name (the host port SEC_DB_PORT is for the host only)
+    DATABASE_URL: postgresql://${SEC_DB_USER:-sec}:${SEC_DB_PASSWORD:-sec}@sec-db:5432/${SEC_DB_NAME:-sec}
+    SEC_DB_HOST: sec-db
+    SEC_DB_PORT: "5432"
+    FILINGS_ROOT: /opt/airflow/filings
   volumes:
     - ${AIRFLOW_PROJ_DIR:-.}/airflow/dags:/opt/airflow/dags
     - ${AIRFLOW_PROJ_DIR:-.}/airflow/logs:/opt/airflow/logs
     - ${AIRFLOW_PROJ_DIR:-.}/airflow/config:/opt/airflow/config
     - ${AIRFLOW_PROJ_DIR:-.}/airflow/data:/opt/airflow/data
     - ${AIRFLOW_PROJ_DIR:-.}/airflow/scripts:/opt/airflow/scripts
-    - ${AIRFLOW_PROJ_DIR:-.}/src:/opt/airflow/src
+    # Stored Filings: data/filings on the host, which must exist and belong to AIRFLOW_UID before the first start
+    - ${AIRFLOW_PROJ_DIR:-.}/data/filings:/opt/airflow/filings
+    # The embedding model (about 1.3 GB) is not in the image; it stays here when a container is replaced
+    - hf-cache-volume:/opt/airflow/hf
   user: "${AIRFLOW_UID:-50000}:0"
   depends_on:
     &airflow-common-depends-on
-    redis:
-      condition: service_healthy
     postgres:
+      condition: service_healthy
+    sec-db:
       condition: service_healthy
 
 services:
@@ -85,25 +92,11 @@ services:
       start_period: 5s
     restart: "no"
 
-  redis:
-    # Redis is limited to 7.2-bookworm due to licencing change
-    # https://redis.io/blog/redis-adopts-dual-source-available-licensing/
-    image: redis:7.2-bookworm
-    expose:
-      - 6379
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 30s
-      retries: 50
-      start_period: 30s
-    restart: "no"
-
   airflow-apiserver:
     <<: *airflow-common
     command: api-server
     ports:
-      - "8080:8080"
+      - "${AIRFLOW_PORT:-8080}:8080"
     healthcheck:
       test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
       interval: 30s
@@ -146,29 +139,6 @@ services:
       airflow-init:
         condition: service_completed_successfully
 
-  airflow-worker:
-    <<: *airflow-common
-    command: celery worker
-    healthcheck:
-      # yamllint disable rule:line-length
-      test: ["CMD-SHELL", 'celery --app airflow.providers.celery.executors.celery_executor.app inspect ping -d "celery@$${HOSTNAME}" || celery --app airflow.executors.celery_executor.app inspect ping -d "celery@$${HOSTNAME}"']
-      interval: 30s
-      timeout: 10s
-      retries: 5
-      start_period: 30s
-    environment:
-      <<: *airflow-common-env
-      # Required to handle warm shutdown of the celery workers properly
-      # See https://airflow.apache.org/docs/docker-stack/entrypoint.html#signal-propagation
-      DUMB_INIT_SETSID: "0"
-    restart: "no"
-    depends_on:
-      <<: *airflow-common-depends-on
-      airflow-apiserver:
-        condition: service_healthy
-      airflow-init:
-        condition: service_completed_successfully
-
   airflow-triggerer:
     <<: *airflow-common
     command: triggerer
@@ -186,7 +156,8 @@ services:
 
   airflow-init:
     <<: *airflow-common
-    command: version
+    # The entrypoint migrates the database first; then the SEC pool: one slot for every task that calls SEC
+    command: [bash, -c, "airflow pools set sec_requests 1 'Every task that calls SEC'"]
     environment:
       <<: *airflow-common-env
       _AIRFLOW_DB_MIGRATE: 'true'
@@ -211,28 +182,6 @@ services:
     depends_on:
       <<: *airflow-common-depends-on
 
-  # You can enable flower by adding "--profile flower" option e.g. docker-compose --profile flower up
-  # or by explicitly targeted on the command line e.g. docker-compose up flower.
-  # See: https://docs.docker.com/compose/profiles/
-  flower:
-    <<: *airflow-common
-    command: celery flower
-    profiles:
-      - flower
-    ports:
-      - "5555:5555"
-    healthcheck:
-      test: ["CMD", "curl", "--fail", "http://localhost:5555/"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
-      start_period: 30s
-    restart: "no"
-    depends_on:
-      <<: *airflow-common-depends-on
-      airflow-init:
-        condition: service_completed_successfully
-
   streamlit:
     build:
       context: .
@@ -255,3 +204,4 @@ volumes:
   postgres-db-volume:
   sec-db-volume:
   chroma-db-volume:
+  hf-cache-volume:
