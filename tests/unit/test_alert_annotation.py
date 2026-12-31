@@ -452,8 +452,8 @@ def test_a_missing_or_unusable_cost_is_recorded_as_the_estimate(bad):
     assert ledger.spent == 2 * e and result.rejections[0].cost_usd == e
 
 
-def test_over_the_input_cap_the_largest_passages_go_first_a_passage_that_does_not_fit_is_skipped_and_the_flag_is_set():
-    small, mid, big = (Passage("added", c * n, None, 1) for c, n in (("s", 200), ("m", 900), ("b", 1000)))
+def test_over_the_input_cap_the_passages_with_most_changed_words_go_first_a_passage_that_does_not_fit_is_skipped_and_the_flag_is_set():
+    small, mid, big = (Passage("added", c * n, None, words) for c, n, words in (("s", 200, 1), ("m", 900, 9), ("b", 1000, 10)))
     client = FakeClient()
     result = annotate(
         [change(passages=(small, mid, big))],
@@ -468,7 +468,7 @@ def test_over_the_input_cap_the_largest_passages_go_first_a_passage_that_does_no
 
 
 def test_equal_sized_passages_that_cannot_both_fit_keep_the_earlier_one():
-    first, second = (Passage("added", c * 1000, None, 1) for c in "ab")
+    first, second = (Passage("added", c * 1000, None, 5) for c in "ab")
     client = FakeClient()
     annotate(
         [change(passages=(first, second))],
@@ -509,6 +509,43 @@ def test_one_passage_larger_than_the_cap_is_cut_then_quoted_so_no_escape_or_stri
     assert result.alerts[0].input_truncated is True
 
 
+def test_the_cut_ranks_by_changed_words_not_by_the_length_of_the_text():
+    long_but_one_word = Passage("modified", "L" * 2000, "L" * 1999 + "M", 1)  # long sentence, one word differs
+    short_but_new = Passage("added", "S" * 500, None, 20)
+    client = FakeClient()
+    result = annotate([change(passages=(long_but_one_word, short_but_new))], client, config=settings(input_cap_tokens=600))
+    (prompt,) = client.prompts
+    assert "S" * 500 in prompt and "L" * 2000 not in prompt and result.alerts[0].input_truncated is True
+
+
+def test_passages_without_changed_words_come_last_and_only_fill_what_is_left():
+    nothing = Passage("modified", "N" * 1500, "N" * 1499 + "M", 0)
+    some = Passage("added", "S" * 500, None, 1)
+    client = FakeClient()
+    annotate([change(passages=(nothing, some))], client, config=settings(input_cap_tokens=600))
+    assert "S" * 500 in client.prompts[0] and "N" * 1500 not in client.prompts[0]
+    client = FakeClient()
+    annotate([change(passages=(nothing, some))], client, config=settings(input_cap_tokens=1500))  # room for both
+    assert "S" * 500 in client.prompts[0] and "N" * 1500 in client.prompts[0]
+
+
+def test_the_default_input_cap_is_32000_tokens_so_a_large_section_change_goes_whole():
+    assert AnnotationSettings(MODEL, 1.0, 1.0).input_cap_tokens == 32000
+    client = FakeClient()
+    result = annotate([change(passages=tuple(Passage("added", "w" * 100 + str(i), None, 10) for i in range(300)))], client)
+    assert result.alerts[0].input_truncated is False and "w" * 100 + "299" in client.prompts[0]
+
+
+def test_cutting_a_section_change_with_2000_passages_takes_well_under_a_few_seconds():
+    import time
+
+    passages = tuple(Passage("added", f"{i:04d} " + "x" * 300, None, 1 + i % 50) for i in range(2000))
+    start = time.perf_counter()
+    result = annotate([change(passages=passages)], FakeClient(), config=settings(input_cap_tokens=32000))
+    assert time.perf_counter() - start < 2.0
+    assert result.alerts[0].input_truncated is True
+
+
 def test_the_truncation_flag_is_kept_in_the_cached_copy():
     changes, ledger, config = (
         [change(passages=(Passage("added", "x" * 20000, None, 1),))],
@@ -522,7 +559,7 @@ def test_the_truncation_flag_is_kept_in_the_cached_copy():
 
 
 def test_a_largest_passage_that_does_not_fit_is_cut_and_sent_instead_of_smaller_whole_ones():
-    huge, tiny = Passage("added", "H" * 50000, None, 1), Passage("added", "tiny change", None, 2)
+    huge, tiny = Passage("added", "H" * 50000, None, 9000), Passage("added", "tiny change", None, 2)
     client = FakeClient()
     result = annotate([change(passages=(huge, tiny))], client, config=settings(input_cap_tokens=600))
     (prompt,) = client.prompts

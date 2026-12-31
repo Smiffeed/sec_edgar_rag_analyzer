@@ -52,7 +52,10 @@ class AnnotationSettings:
     input_price_per_million: float  # US dollars per million input tokens; no default, same reason
     output_price_per_million: float
     budget_cap_usd: float = 5.00
-    input_cap_tokens: int = 4000  # the whole prompt, not just the passages
+    # The whole prompt, not just the passages. 32000 lets every real Section Change go whole (the largest of 105 is about 31,600 tokens
+    # by our estimate) and leaves room under the 128,000 tokens of openai/gpt-4o-mini: for dense tables the estimate is about 2.5 times
+    # too low, and 32,000 x 2.5 = 80,000 still fits.
+    input_cap_tokens: int = 32000
     max_output_tokens: int = 300  # longest answer to budget for
 
     def __post_init__(self):
@@ -179,28 +182,31 @@ def _fit(change: SectionChangeInput, cap_tokens: int) -> tuple[str, bool]:
     whole = _prompt(change.section_id, change.passages)
     if len(whole) <= limit:
         return whole, False
-    size = [len(p.current_text or "") + len(p.predecessor_text or "") for p in change.passages]
-    by_size = sorted(range(len(size)), key=lambda i: -size[i])  # stable: ties keep the original order
-    largest = change.passages[by_size[0]]
-    if len(_prompt(change.section_id, (largest,))) <= limit:
+    # Most changed words first (a long sentence with one changed word is worth less than a short new one); passages with none come
+    # last; stable, so ties keep the original order.
+    ranked = sorted(range(len(change.passages)), key=lambda i: -change.passages[i].word_count)
+    top = change.passages[ranked[0]]
+    if len(_prompt(change.section_id, (top,))) <= limit:
+        length = len(_prompt(change.section_id, ()))  # the prompt is this plus each passage and "\n\n" between two: no rebuilding per passage
         chosen: list[int] = []
-        for i in by_size:  # skip a passage that does not fit and try the next
-            candidate = sorted([*chosen, i])
-            if len(_prompt(change.section_id, (change.passages[j] for j in candidate))) <= limit:
-                chosen = candidate
-        return _prompt(change.section_id, (change.passages[j] for j in chosen)), True
-    # The largest does not fit on its own: cut its text and send only that (cut before quoting, so no escape
+        for i in ranked:  # skip a passage that does not fit and try the next
+            extra = len(_render(change.passages[i])) + (2 if chosen else 0)
+            if length + extra <= limit:
+                length += extra
+                chosen.append(i)
+        return _prompt(change.section_id, (change.passages[j] for j in sorted(chosen))), True
+    # The passage with the most changed words does not fit on its own: cut its text and send only that (cut before quoting, so no escape
     # or string is broken).
 
     def cut(n: int) -> str:
         part = replace(
-            largest,
-            current_text=None if largest.current_text is None else largest.current_text[:n],
-            predecessor_text=None if largest.predecessor_text is None else largest.predecessor_text[:n],
+            top,
+            current_text=None if top.current_text is None else top.current_text[:n],
+            predecessor_text=None if top.predecessor_text is None else top.predecessor_text[:n],
         )
         return _prompt(change.section_id, (part,))
 
-    low, high = 0, size[by_size[0]]  # longest prefix that fits
+    low, high = 0, len(top.current_text or "") + len(top.predecessor_text or "")  # longest prefix that fits
     while low < high:
         mid = (low + high + 1) // 2
         low, high = (mid, high) if len(cut(mid)) <= limit else (low, mid - 1)

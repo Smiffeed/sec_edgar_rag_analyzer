@@ -44,10 +44,13 @@ def filing_row(accession, cik, year, period="FY"):
 
 
 def text(company, item, year):
-    """Odd years differ from even years in half of the sentences (not Item 1); Boeing's 7A is long, so its prompt is cut at the input cap."""
-    long = item == "7A" and company == BOEING
+    """Odd years differ from even years in half of the sentences (not Item 1); Boeing's 7A is huge, so its prompt is cut at the input cap."""
     changes = year % 2 and item != "1"  # Item 1 never changes: a Change Score of 0
-    return prose(f"{company} {item}", 200 if long else 30, (100 if long else 15) if changes else 0)
+    if item == "7A" and company == BOEING:  # 30 sentences of 600 words, 15 of them new: about 215,000 characters, over the 32,000-token cap
+        return " ".join(
+            " ".join(f"{'new' if changes and i < 15 else 'old'}{i}w{j}" for j in range(600)) + "." for i in range(30)
+        )
+    return prose(f"{company} {item}", 30, 15 if changes else 0)
 
 
 # accession number -> (CIK, fiscal year, Items); a Filing needs two Sections that passed their quality check

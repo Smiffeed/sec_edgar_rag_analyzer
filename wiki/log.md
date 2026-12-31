@@ -85,3 +85,6 @@
 
 ## [2026-12-31] ingest | Change Alerts (issue #42)
 - New `wiki/pages/change-alerts.md`: Enrichment Scope, `annotate`, which result is current, the mart, one dbt thread, the real-data run
+
+## [2026-12-31] ingest | Input cap 32,000 and ranking by changed words (issue #42)
+- Updated `wiki/pages/alert-annotation.md` (cap, ranking, one build of the prompt), `change-alerts.md` (free run 105 calls, $0.1509, none cut, largest 31,613 tokens; Boeing FY2024 1A holds its 13 Spirit passages)

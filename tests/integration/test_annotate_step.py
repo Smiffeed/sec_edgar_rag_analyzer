@@ -183,7 +183,7 @@ def test_the_largest_prompt_is_cut_at_the_input_cap_and_the_flag_is_kept(world, 
     assert run(database_url, "--pay", transport=transport) == 0
     flags = {(a, s): cut for a, s, cut in table(world, "llm_results", "accession_number, section_id, input_truncated")}
     assert flags == {key: key == ("a-boeing-23", "10-K/7A") for key in PASSING}
-    assert max(len(p) for p in transport.prompts) <= 4000 * 4
+    assert max(len(p) for p in transport.prompts) <= 32000 * 4
 
 
 def test_a_rejected_reply_is_counted_and_paid_but_is_not_an_alert(world, database_url, capsys):

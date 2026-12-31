@@ -21,4 +21,4 @@
 - [[production-adapters]] — bge-large embedder, OpenRouter client, Postgres spend ledger, the `live` smoke run and its command; real-pair free results (issue #16, 2026-12-30)
 - [[section-extraction]] — `python -m src.extraction`: edgartools (pinned) behind our wrapper, id rules, pointer rule, failure handling, fixtures (issue #33, 2026-12-30)
 - [[score-and-align]] — `python -m src.section_changes score|align`: input hash, up-to-date rules, code versions, run on the stored IBM and Snap-on Filings with the results table (issue #41, 2026-12-31)
-- [[change-alerts]] — Enrichment Scope seed, `annotate [--pay]`, cap and lock, `raw.llm_current`, `marts.change_alerts`, one dbt thread, real run on 176 Filings (issue #42, 2026-12-31)
+- [[change-alerts]] — Enrichment Scope seed, `annotate [--pay]`, cap and lock, `raw.llm_current`, `marts.change_alerts`, one dbt thread, input cap 32,000 and ranking by changed words, real run on 176 Filings (issue #42, 2026-12-31)
