@@ -129,6 +129,10 @@ jobs:
       packages: write
 
     steps:
+    # The runner has about 14 GB free; the image build peaks near 11 GB. Remove preinstalled tools this repository does not use.
+    - name: Free disk space
+      run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android
+
     - name: Checkout Code
       uses: actions/checkout@v4
 

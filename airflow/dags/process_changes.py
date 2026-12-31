@@ -4,7 +4,7 @@ write the same tables. A step that exits non-zero stops the ones after it."""
 
 from datetime import UTC, datetime
 
-from pipeline_commands import DBT_BUILD, annotate_command, python, run
+from pipeline_commands import DBT_BUILD, STOP_TEST, annotate_command, python, run
 
 from airflow.sdk import Asset, dag, task
 
@@ -37,6 +37,10 @@ def process_changes():
         run(python("src.section_changes", "align"))  # dbt applied the score threshold in the build before
 
     @task
+    def check_failed_filings():
+        run(STOP_TEST)  # Filings that failed after the first build; the seconds before `annotate` reads its input stay open
+
+    @task
     def annotate():
         run(annotate_command())  # the alert gate is in the build before; paid only by ANNOTATE_PAY=true
 
@@ -44,7 +48,7 @@ def process_changes():
     def dbt_build_marts():
         run(DBT_BUILD)  # the views a stopped build dropped come back; the marts are built
 
-    dbt_build_pairs() >> score() >> align() >> annotate() >> dbt_build_marts()
+    dbt_build_pairs() >> score() >> align() >> check_failed_filings() >> annotate() >> dbt_build_marts()
 
 
 process_changes()

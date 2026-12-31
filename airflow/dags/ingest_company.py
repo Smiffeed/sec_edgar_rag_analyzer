@@ -32,13 +32,18 @@ downloaded and scored but gives no Change Alerts. A failed Filing does not hide 
 def ingest_company():
     @task(pool=SEC_POOL)
     def download(params=None) -> int:
-        end = [] if params["end_year"] is None else ["--end-year", str(params["end_year"])]
-        # exit 1 = some Filings failed, the stored ones go on; exit 2 = the step stopped (contact, 403, disk): nothing goes on
-        return run(python("src.ingestion", "--cik", str(params["cik"]), "--start-year", str(params["start_year"]), *end), ok=(0, 1))
+        # `int()`: a trigger may write 2022.0, which the schema accepts as an integer and argparse does not
+        cik, start, end = int(params["cik"]), int(params["start_year"]), params["end_year"]
+        if end is not None and int(end) < start:
+            raise AirflowFailException(f"end_year {int(end)} is before start_year {start}")  # no request to SEC
+        years = ["--end-year", str(int(end))] if end is not None else []
+        # exit 1 = a Filing failed, or the step stopped on a 403, or it crashed: the stored ones go on, the run ends red;
+        # exit 2 = contact missing, disk limit or another SEC error: nothing goes on
+        return run(python("src.ingestion", "--cik", str(cik), "--start-year", str(start), *years), ok=(0, 1))
 
     @task
     def extract(downloaded: int, params=None) -> int:
-        return run(python("src.extraction", "--cik", str(params["cik"])), ok=(0, 1))  # exit 1 = a Filing failed, the others are stored
+        return run(python("src.extraction", "--cik", str(int(params["cik"]))), ok=(0, 1))  # exit 1 = a Filing failed, the others are stored
 
     @task(outlets=[EXTRACTED_FILINGS])
     def start_process_changes():
@@ -47,7 +52,7 @@ def ingest_company():
     @task
     def show_failed_filings(downloaded: int, extracted: int):
         if downloaded or extracted:
-            raise AirflowFailException(f"some Filings failed: download exit {downloaded}, extraction exit {extracted}")
+            raise AirflowFailException(f"download exit {downloaded}, extraction exit {extracted}: the log of the step holds the reason")
 
     downloaded = download()
     extracted = extract(downloaded)

@@ -94,3 +94,6 @@
 
 ## [2026-12-31] ingest | Airflow DAGs (issue #43)
 - New `wiki/pages/airflow-dags.md`: the two DAGs, exit-code rules, pool, paying setting, Asset event grouping, CPU torch image and why it differs from the lock, CI check, real Compose run with times; updated `ingestion-and-backfill.md`
+
+## [2026-12-31] ingest | Review fixes of PR #48 (issue #43)
+- Updated `wiki/pages/airflow-dags.md`: a stopped task stops its command, loopback-only API and its default login, `check_failed_filings`, a 403 exits 1, limits (paying spellings, `up -d`, call in flight, missing pool, trigger by hand), first start on a machine with an older project, what was shown in Compose

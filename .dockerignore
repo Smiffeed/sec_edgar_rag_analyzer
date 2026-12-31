@@ -3,6 +3,7 @@
 !uv.lock
 !src
 !dbt
+!ui
 !airflow/dags
 **/__pycache__
 dbt/target

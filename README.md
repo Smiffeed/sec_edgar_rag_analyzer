@@ -71,11 +71,11 @@ cp .env.example .env
 
 Open the `.env` file and populate it with your API keys and configuration:
 ```properties
-OPENROUTER_API_KEY=your_openrouter_key
+LLM_API_KEY=your_openrouter_key
 EMAIL=your_email@example.com
 COMPANY=YourCompanyName
-# Airflow UID is typically set to 50000 by default, or your local user ID
-AIRFLOW_UID=50000
+# your own user id (run `id -u`): the containers write to data/filings as this user
+AIRFLOW_UID=1000
 ```
 
 > [!NOTE]  
@@ -88,6 +88,8 @@ Start the entire multi-container architecture (Airflow Scheduler, Webserver, Pos
 ```bash
 docker compose up -d --build
 ```
+
+After a change in `src/` or `dbt/`, run `docker compose up -d --build` again: both are inside the image (only `airflow/dags` is mounted).
 
 ### 3. Initialize the Pipeline
 
