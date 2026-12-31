@@ -1,0 +1,49 @@
+version: 2
+
+models:
+  - name: change_alerts
+    description: >
+      One row per Change Alert (glossary): a Section Change that passes the alert gate now and whose current LLM result is an alert,
+      with the company, the Filing, the Section, the Change Score, the changed words, the summary, the categories, the model that
+      answered and what the call cost. A table that only dbt writes: a build that stops on failed Filings leaves the old table in
+      place, and `dbt build --full-refresh` never touches raw.llm_results, where the paid results live. A rejected reply is counted
+      in stg_annotation_results and is no alert. The categories are the ones of the seed alert_categories (a test fails on any other).
+    data_tests:
+      - unique:
+          column_name: "accession_number || '/' || section_id"
+      - accepted_values:
+          column_name: "case when cardinality(categories) between 1 and 3 then 'ok' else 'out of range' end"
+          arguments:
+            values: ['ok']
+      - accepted_values:
+          column_name: "case when length(trim(summary)) > 0 then 'ok' else 'empty' end"
+          arguments:
+            values: ['ok']
+    columns:
+      - name: accession_number
+        data_tests:
+          - not_null
+      - name: cik
+        data_tests:
+          - not_null
+      - name: company
+        data_tests:
+          - not_null
+      - name: section_id
+        data_tests:
+          - not_null
+      - name: change_score
+        data_tests:
+          - not_null
+      - name: summary
+        data_tests:
+          - not_null
+      - name: categories
+        data_tests:
+          - not_null
+      - name: model_id
+        data_tests:
+          - not_null
+      - name: cost_usd
+        data_tests:
+          - not_null

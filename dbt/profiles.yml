@@ -11,4 +11,4 @@ sec_edgar:
       password: "{{ env_var('SEC_DB_PASSWORD', 'sec') }}"
       dbname: "{{ env_var('SEC_DB_NAME', 'sec') }}"
       schema: staging
-      threads: 4
+      threads: 1  # one at a time: a seed that is replaced (full_refresh) drops views that another thread is replacing, and they deadlock

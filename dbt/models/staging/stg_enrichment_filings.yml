@@ -1,0 +1,13 @@
+version: 2
+
+models:
+  - name: stg_enrichment_filings
+    description: >
+      The Filings inside the Enrichment Scope: the CIK is a row of the seed enrichment_scope and the fiscal year is at or above
+      that row's start_year (inclusive). A Filing with no fiscal year is outside. Only these Filings are aligned and can pass the
+      alert gate; every Filing still gets its Change Score.
+    columns:
+      - name: accession_number
+        data_tests:
+          - not_null
+          - unique

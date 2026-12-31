@@ -82,3 +82,12 @@
 
 ## [2026-12-31] ingest | Review fixes of PR #46
 - Updated `wiki/pages/alert-gate.md` (thresholds rounded down, 114 reach alignment, 105 pass, `dbt build` not `dbt seed` alone, the 5 new passes read), `passage-alignment.md` ("$" joins, linear time, the review's counts of wrong joins and known limits), `score-and-align.md` (order of a run after a code upgrade), `postgres-dbt-foundation.md` (lock order of an upgrade)
+
+## [2026-12-31] ingest | Change Alerts (issue #42)
+- New `wiki/pages/change-alerts.md`: Enrichment Scope, `annotate`, which result is current, the mart, one dbt thread, the real-data run
+
+## [2026-12-31] ingest | Input cap 32,000 and ranking by changed words (issue #42)
+- Updated `wiki/pages/alert-annotation.md` (cap, ranking, one build of the prompt), `change-alerts.md` (free run 105 calls, $0.1509, none cut, largest 31,613 tokens; Boeing FY2024 1A holds its 13 Spirit passages)
+
+## [2026-12-31] ingest | Review fixes of PR #47 (issue #42)
+- Updated `wiki/pages/change-alerts.md` (limits of the guarantees: killed run, lost database, overrun of the cap, cost of 0, stopped build, passages hash, real token count)

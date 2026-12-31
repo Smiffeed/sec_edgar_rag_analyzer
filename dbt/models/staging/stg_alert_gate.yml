@@ -5,8 +5,8 @@ models:
     description: >
       One row per Section Change that has a current Change Score (one made against the Predecessor
       stg_section_changes gives now, and whose input_hash is the hash of the Section texts now in raw.sections, both sides; any
-      other is stale and ignored, so it has no row), with its score, the score_threshold of its
-      Section id, its changed words and passes_alert_gate. A row passes when it can be scored, the score is at or above the
+      other is stale and ignored, so it has no row), with its score, its input_hash, whether its Filing is inside the Enrichment Scope (in_enrichment_scope), the score_threshold of its
+      Section id, its changed words and passes_alert_gate. A row passes when its Filing is inside the Enrichment Scope, it can be scored, the score is at or above the
       score_threshold of its Section id (seed scored_sections) and the words are at or above the dbt variable min_changed_words
       (both inclusive). The gate never changes the score. Words are the sum of raw.passages.word_count (added: the words, removed:
       the words of the Predecessor text, modified: only the words that differ, numbers not counted); a Section Change with no passages
@@ -22,6 +22,10 @@ models:
           column_name: "case when passes_alert_gate and not_comparable_reason is not null then 'passes' else 'ok' end"
           arguments:
             values: ['ok']
+      - accepted_values:
+          column_name: "case when passes_alert_gate and not in_enrichment_scope then 'passes' else 'ok' end"
+          arguments:
+            values: ['ok']
     columns:
       - name: accession_number
         data_tests:
@@ -33,6 +37,12 @@ models:
         data_tests:
           - not_null
       - name: changed_words
+        data_tests:
+          - not_null
+      - name: input_hash
+        data_tests:
+          - not_null
+      - name: in_enrichment_scope
         data_tests:
           - not_null
       - name: passes_alert_gate

@@ -3,6 +3,8 @@
 import subprocess
 import sys
 
+import pytest
+
 from src.adapters.embedder import MODEL_ID, REVISION
 from src.engine.passage_alignment import ALIGNMENT_THRESHOLD
 from src.section_changes import align
@@ -45,7 +47,8 @@ def test_the_summary_names_the_step_and_lists_every_failure():
 def test_scoring_imports_neither_the_embedder_nor_the_alignment_nor_the_model_library():
     code = (
         "import sys; import src.section_changes.score, src.section_changes.__main__; "
-        "bad = [m for m in ('src.adapters.embedder', 'src.section_changes.align', 'sentence_transformers') if m in sys.modules]; "
+        "bad = [m for m in ('src.adapters.embedder', 'src.section_changes.align', 'sentence_transformers', "
+        "'src.section_changes.annotate', 'src.adapters.openrouter', 'src.engine.alert_annotation', 'src.storage.llm_ledger') if m in sys.modules]; "
         "assert not bad, bad"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
@@ -69,3 +72,52 @@ def test_found_is_the_number_listed_also_when_the_run_ends_early():
 
     result = run_each("scored", [("a", "1"), ("a", "2"), ("a", "3")], work)
     assert (result.found, result.skipped, len(result.done), len(result.failed)) == (3, 0, 0, 1)
+
+
+# --- annotate (issue #42) -------------------------------------------------------------------------------------------------
+LLM_ENV = {
+    "DATABASE_URL": "postgresql://nobody:x@127.0.0.1:1/none?connect_timeout=2",
+    "LLM_MODEL": "openai/gpt-4o-mini", "LLM_INPUT_PRICE_PER_MILLION": "0.15", "LLM_OUTPUT_PRICE_PER_MILLION": "0.60",
+}
+
+
+def test_the_free_run_needs_the_model_and_the_prices_but_no_key(capsys):
+    from src.section_changes.__main__ import main
+
+    assert main(["annotate"], {"DATABASE_URL": LLM_ENV["DATABASE_URL"]}) == 1
+    (line,) = capsys.readouterr().out.splitlines()
+    assert line.startswith("failed: Missing environment variables: LLM_MODEL") and "LLM_API_KEY" not in line
+    assert main(["annotate"], LLM_ENV) == 1  # model and prices are enough to go on to the database, which is refused here
+    assert capsys.readouterr().out.startswith("failed: database connection: ")
+
+
+def test_the_paid_run_also_needs_the_key_and_says_so_before_it_connects(capsys):
+    from src.section_changes.__main__ import main
+
+    assert main(["annotate", "--pay"], LLM_ENV) == 1
+    (line,) = capsys.readouterr().out.splitlines()
+    assert line.startswith("failed: Missing environment variables: LLM_API_KEY")
+
+
+def test_pay_belongs_to_annotate_only():
+    from src.section_changes.__main__ import main
+
+    for command in ("score", "align"):
+        with pytest.raises(SystemExit) as exit_:
+            main([command, "--pay"], LLM_ENV)
+        assert exit_.value.code == 2
+
+
+def test_the_advisory_lock_key_is_not_the_schema_lock():
+    from src.section_changes import annotate
+
+    assert annotate.LOCK_KEY != 2300001  # the key of src/storage/schema.sql
+
+
+def test_the_pay_flag_must_be_typed_in_full():
+    from src.section_changes.__main__ import main
+
+    for flag in ("--pa", "--p"):
+        with pytest.raises(SystemExit) as exit_:
+            main(["annotate", flag], LLM_ENV)
+        assert exit_.value.code == 2

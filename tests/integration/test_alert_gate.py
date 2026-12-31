@@ -23,6 +23,8 @@ from tests.integration.database import connect_test_database, run_dbt_build
 
 SEED = Path(__file__).parents[2] / "dbt" / "seeds" / "scored_sections.csv"
 THRESHOLDS = {row["section_id"]: float(row["score_threshold"]) for row in csv.DictReader(SEED.open())}
+# Companies of the seed enrichment_scope (all from 2022: the Filings of 2023 are inside) and one that is in no list
+COMPANY_1, COMPANY_2, COMPANY_3, COMPANY_4, OUTSIDE = 12927, 21344, 34088, 78003, 999999
 ITEM_3 = ("10-K", "3")
 RISK_FACTORS = ("10-Q", "II", "1A")
 
@@ -98,10 +100,11 @@ HAND_SET = {
 def gate(database_url):
     with connect_test_database(database_url) as conn:
         raw.upsert_filings(conn, [
-            filing_row("0001-a", 1, "10-K", 2022, "FY"), filing_row("0001-b", 1, "10-K", 2023, "FY"),
-            filing_row("0002-a", 2, "10-Q", 2022, "Q2"), filing_row("0002-b", 2, "10-Q", 2023, "Q2"),
-            filing_row("0003-a", 3, "10-K", 2022, "FY"), filing_row("0003-b", 3, "10-K", 2023, "FY"),
-            filing_row("0004-a", 4, "10-K", 2022, "FY"), filing_row("0004-b", 4, "10-K", 2023, "FY"),
+            filing_row("0001-a", COMPANY_1, "10-K", 2022, "FY"), filing_row("0001-b", COMPANY_1, "10-K", 2023, "FY"),
+            filing_row("0002-a", COMPANY_2, "10-Q", 2022, "Q2"), filing_row("0002-b", COMPANY_2, "10-Q", 2023, "Q2"),
+            filing_row("0003-a", COMPANY_3, "10-K", 2022, "FY"), filing_row("0003-b", COMPANY_3, "10-K", 2023, "FY"),
+            filing_row("0004-a", COMPANY_4, "10-K", 2022, "FY"), filing_row("0004-b", COMPANY_4, "10-K", 2023, "FY"),
+            filing_row("0005-a", OUTSIDE, "10-K", 2022, "FY"), filing_row("0005-b", OUTSIDE, "10-K", 2023, "FY"),
         ])
         score_rows, passage_sets = [], {}
 
@@ -144,6 +147,13 @@ def gate(database_url):
         store(score_row("0004-b", ("10-K", "1"), 0.9, "0004-a", input_hash="new-pair"), [passage("added", 100, "old-pair")])
         store(score_row("0004-b", ("10-K", "1A"), 0.9, "0004-a", input_hash="new-text"), [passage("added", 100, "old-text")])
         store(score_row("0004-b", ("10-K", "3"), 0.9, "0004-a"), [passage("added", 100)])
+
+        # 5: a company in no list: a high score and plenty of words, and the gate lists it and never lets it pass
+        sections += [
+            section_row("0005-a", ("10-K", "1")), section_row("0005-b", ("10-K", "1")),
+            section_row("0005-a", ("10-K", "1A")), section_row("0005-b", ("10-K", "1A")),
+        ]
+        store(score_row("0005-b", ("10-K", "1A"), 0.9, "0005-a"), [passage("added", 100)])
 
         # The gate ignores a score whose input_hash is not the hash of the texts now stored, so every score that has both texts
         # gets the real hash; a passage that carried the placeholder of its score gets it too, one with another stays stale.
@@ -242,7 +252,7 @@ def test_removed_passages_count_their_words_and_no_passages_count_as_zero_and_do
 
 def test_the_gate_has_one_row_per_current_score_and_the_alignment_keeps_the_score_threshold_only(gate):
     defaults, _, _ = gate
-    assert len(defaults[0]) == 13  # 1: six, 2: four, 3: none (stale), 4: three
+    assert len(defaults[0]) == 14  # 1: six, 2: four, 3: none (stale), 4: three, 5: one (outside)
     assert defaults[1] == {
         ("0001-b", "10-K/1"), ("0001-b", "10-K/1A"), ("0001-b", "10-K/3"), ("0001-b", "10-K/9A"),
         ("0002-b", "10-Q/I/2"), ("0002-b", "10-Q/II/1A"), ("0004-b", "10-K/1"), ("0004-b", "10-K/1A"),
@@ -272,3 +282,10 @@ def test_passages_of_another_input_hash_do_not_count(gate):
         for section_id in ("10-K/1", "10-K/1A"):  # new Predecessor / changed Section text, alignment not rerun
             assert gate_rows[("0004-b", section_id)][-3:] == (0.9, 0, False)
     assert defaults[1] >= {("0004-b", "10-K/1"), ("0004-b", "10-K/1A")}  # the score threshold still picks them
+
+
+def test_a_filing_outside_the_enrichment_scope_is_listed_with_its_score_but_never_passes_and_is_not_aligned(gate):
+    defaults, rerun, _ = gate
+    for gate_rows, to_align in (defaults, rerun):
+        assert gate_rows[("0005-b", "10-K/1A")][-3:] == (0.9, 100, False)  # the score and the words are above their limits
+        assert ("0005-b", "10-K/1A") not in to_align

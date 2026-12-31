@@ -27,6 +27,7 @@ from tests.integration.database import connect_test_database, run_dbt_build
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "filings"
 CIK = 91440
+BOEING = 12927  # in the Enrichment Scope from 2022, so the hand-made Filings of 2023 are inside
 OLD, NEW = "0000000001-00-000001", "0000000001-01-000001"  # Snap-on's 10-Qs for Q1 2000 and Q1 2001, plain text (not SEC's numbers)
 
 
@@ -141,7 +142,7 @@ A, B = "h-a", "h-b"
 
 
 def load(conn):
-    raw.upsert_filings(conn, [filing_row(A, 5001, 2022), filing_row(B, 5001, 2023)])
+    raw.upsert_filings(conn, [filing_row(A, BOEING, 2022), filing_row(B, BOEING, 2023)])
     raw.upsert_sections(conn, [section_row(A, item, old) for item, (old, _) in SECTIONS.items()])
     raw.upsert_sections(conn, [section_row(B, item, new) for item, (_, new) in SECTIONS.items()])
     raw.upsert_sections(conn, [
@@ -270,7 +271,7 @@ def test_a_changed_predecessor_scores_every_section_change_again_and_aligns_only
     # the Filing that is the Predecessor is replaced by another one for the same fiscal year, with one Section text changed
     for table in ("filings", "sections"):
         hand.execute(f"DELETE FROM raw.{table} WHERE accession_number = %s", (A,))
-    raw.upsert_filings(hand, [filing_row("h-a2", 5001, 2022)])
+    raw.upsert_filings(hand, [filing_row("h-a2", BOEING, 2022)])
     raw.upsert_sections(hand, [section_row("h-a2", item, old if item != "1A" else prose("risk", count=25)) for item, (old, _) in SECTIONS.items()])
     raw.upsert_sections(hand, [section_row("h-a2", "3", "See the annual report to shareholders.", pointer=True)])
     hand.commit()

@@ -1,0 +1,22 @@
+version: 2
+
+models:
+  - name: stg_annotation_results
+    description: >
+      The latest paid result of each Section Change whose Change Score is current: kind `alert` (summary and categories) or
+      `rejection` (the reason the reply was refused), with the cost that was paid. raw.llm_current says which result is the
+      latest, raw.llm_results holds every one; a result made for other Section texts than the ones now stored is not shown. A
+      rejection is no Change Alert: marts.change_alerts reads only the alerts.
+    data_tests:
+      - unique:
+          column_name: "accession_number || '/' || section_id"
+    columns:
+      - name: kind
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['alert', 'rejection']
+      - name: cost_usd
+        data_tests:
+          - not_null
