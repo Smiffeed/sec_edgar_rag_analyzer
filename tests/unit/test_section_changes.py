@@ -112,3 +112,12 @@ def test_the_advisory_lock_key_is_not_the_schema_lock():
     from src.section_changes import annotate
 
     assert annotate.LOCK_KEY != 2300001  # the key of src/storage/schema.sql
+
+
+def test_the_pay_flag_must_be_typed_in_full():
+    from src.section_changes.__main__ import main
+
+    for flag in ("--pa", "--p"):
+        with pytest.raises(SystemExit) as exit_:
+            main(["annotate", flag], LLM_ENV)
+        assert exit_.value.code == 2

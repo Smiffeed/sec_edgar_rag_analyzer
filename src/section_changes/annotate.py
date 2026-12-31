@@ -57,6 +57,7 @@ class Report:
     alerts: int = 0  # results now, of the Section Changes above
     rejections: int = 0
     stopped: str | None = None  # why a paid run ended early
+    lost: bool = False  # the database was lost during the paid run: the numbers below are not known
 
     def summary(self) -> str:
         lines = [
@@ -67,7 +68,9 @@ class Report:
             f"spent so far: ${self.spent:.4f}",
             f"spending cap: ${self.cap:.2f}",
         ]
-        if self.pay:
+        if self.lost:
+            lines += [f"stopped: {self.stopped}", f"calls may have been made; {self.paid_calls} recorded as paid by this run; a rerun pays only for what is not recorded"]
+        elif self.pay:
             lines += [
                 f"paid this run: {self.paid_calls} calls, ${self.paid_usd:.4f}",
                 f"results now: {self.alerts} alerts, {self.rejections} rejections",
@@ -139,8 +142,10 @@ def _run(conn: psycopg.Connection, settings: AnnotationSettings, client: LlmClie
         return report
     try:
         annotate_alerts(inputs, client, ledger, settings)
-    except LOST_CONNECTION:
-        raise
+    except LOST_CONNECTION as error:  # nothing can be read or marked now: say what is known
+        report.stopped = f"database connection lost ({type(error).__name__})"
+        report.lost, report.paid_calls = True, ledger.recorded
+        return report
     except Exception as error:  # noqa: BLE001  whatever the client raises: what was paid stays recorded, then the run ends here
         report.stopped = _stopped(error)
     # shortcut: a Ctrl-C skips this; the next run finds the paid results in the ledger and writes them down then.

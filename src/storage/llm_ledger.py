@@ -23,6 +23,7 @@ def _key_values(key: CacheKey) -> tuple:
 class PostgresLedger:
     def __init__(self, conn: psycopg.Connection):
         self._conn = conn
+        self.recorded = 0  # results this object has stored: what a run knows it paid for when its connection is lost
 
     def _run(self, query: str, params: tuple = ()):
         if self._conn.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
@@ -60,6 +61,7 @@ class PostgresLedger:
             "DO UPDATE SET cost_usd = raw.llm_results.cost_usd + EXCLUDED.cost_usd RETURNING 1",
             (*_key_values(key), Jsonb(data), cost_usd),
         )
+        self.recorded += 1
 
     def mark_current(self, key: CacheKey, input_hash: str) -> None:
         """Say that the result under `key` is the latest of its Section Change, made for the Change Score with this `input_hash`."""

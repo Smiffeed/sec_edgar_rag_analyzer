@@ -325,3 +325,64 @@ def test_the_mart_rows_carry_the_company_filing_section_score_summary_categories
     assert url == "https://example.com/a-boeing-23" and 0.2 < value < 0.3 and words > 25
     assert summary.startswith("first summary") and categories == ["Business change", "Other"]  # the unknown one became Other
     assert (model, cost, cut) == ("openai/gpt-4o-mini-2024-07-18", 0.0004, False)
+
+
+# --- review of PR #47 ------------------------------------------------------------------------------------------------------
+def test_a_rerun_marks_the_results_that_a_killed_run_paid_for_with_no_new_call(world, database_url):
+    """A run killed before it wrote raw.llm_current paid for its results; the next run writes them down without paying again."""
+    assert run(database_url, "--pay", transport=Transport()) == 0
+    world.execute("DELETE FROM raw.llm_current")  # what a kill between the last payment and the marks leaves
+    world.commit()
+    rerun = Transport()
+    assert run(database_url, "--pay", transport=rerun) == 0
+    assert rerun.calls == 0 and len(table(world, "llm_current")) == 5
+    assert {(r[0], r[1]) for r in mart(world)} == PASSING  # and the mart shows them
+
+
+def test_an_alert_leaves_the_mart_when_its_section_change_no_longer_passes_the_gate_at_the_same_input_hash(world, database_url):
+    assert run(database_url, "--pay", transport=Transport()) == 0
+    assert len(mart(world)) == 5
+    before = table(world, "llm_current", "accession_number, section_id, input_hash")
+    world.execute("DELETE FROM raw.passages WHERE accession_number = 'a-boeing-23' AND section_id = '10-K/9A'")  # no changed words: below the gate
+    world.commit()
+    assert {(r[0], r[1]) for r in mart(world)} == PASSING - {("a-boeing-23", "10-K/9A")}
+    assert table(world, "llm_current", "accession_number, section_id, input_hash") == before  # the hash is the same: only the gate drops it
+
+
+def test_the_text_of_an_unexpected_exception_never_reaches_the_output(world, database_url, capsys):
+    import json
+
+    def transport(url, headers, body):  # an exception whose text holds the key and the prompt
+        raise RuntimeError(headers["Authorization"] + json.loads(body)["messages"][0]["content"])
+
+    assert run(database_url, "--pay", transport=transport) == 1
+    out = printed(capsys)
+    assert "stopped: RuntimeError" in out
+    assert data.KEY not in out and "You annotate" not in out and "FILING TEXT" not in out and "Management reported" not in out
+    assert table(world, "llm_results") == []
+
+
+def test_a_lost_database_during_a_paid_run_says_what_is_known_and_exits_1_without_a_traceback(world, database_url, capsys):
+    base = Transport()
+
+    def transport(url, headers, body):
+        if base.calls == 2:  # the third call: its database connection is killed from outside
+            with data.autocommit(database_url) as other:
+                other.execute("SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND objid = %s", (annotate.LOCK_KEY,))
+        return base(url, headers, body)
+
+    assert run(database_url, "--pay", transport=transport) == 1
+    out = printed(capsys)
+    assert "Traceback" not in out and data.KEY not in out
+    assert re.search(r"stopped: database connection lost", out) and "calls may have been made" in out
+    assert "2 recorded as paid by this run" in out and "a rerun pays only for what is not recorded" in out
+    assert len(table(world, "llm_results")) == 2  # the third call was paid and its record lost
+    again = Transport()
+    assert run(database_url, "--pay", transport=again) == 0 and again.calls == 3
+
+
+def test_an_abbreviated_pay_flag_pays_nothing(world, database_url):
+    transport = Transport()
+    with pytest.raises(SystemExit) as exit_:
+        run(database_url, "--pa", transport=transport)
+    assert exit_.value.code == 2 and transport.calls == 0 and table(world, "llm_results") == []

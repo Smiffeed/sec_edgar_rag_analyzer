@@ -20,7 +20,7 @@ from src.section_changes.common import LOST_CONNECTION
 
 def main(argv: Sequence[str] | None = None, env: Mapping[str, str] = os.environ, transport=None) -> int:
     """`transport` replaces the HTTP call of the paid run (tests); the command never passes one."""
-    parser = argparse.ArgumentParser(prog="python -m src.section_changes")
+    parser = argparse.ArgumentParser(prog="python -m src.section_changes", allow_abbrev=False)  # `--pa` must not pay
     parser.add_argument("command", choices=("score", "align", "annotate"))
     parser.add_argument("--pay", action="store_true", help="annotate only: make the calls; without it nothing is paid")
     args = parser.parse_args(argv)
@@ -60,7 +60,7 @@ def main(argv: Sequence[str] | None = None, env: Mapping[str, str] = os.environ,
                 from src.section_changes import align
 
                 result = align.run(conn, embedder.embed)
-    except LOST_CONNECTION as error:  # at connect time or on the first read: no Section Change was started
+    except LOST_CONNECTION as error:  # at connect time or on the first read: no Section Change was started (a paid `annotate` reports its own lost connection)
         print(f"failed: database connection: {type(error).__name__}: {' '.join(str(error).split())}")
         return 1
     except psycopg.errors.UndefinedTable as error:  # only the first read can raise it: a Section Change failure is caught per row
