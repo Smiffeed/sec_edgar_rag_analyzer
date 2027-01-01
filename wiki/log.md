@@ -100,3 +100,9 @@
 
 ## [2027-01-01] ingest | Limits for workers, loopback for every port
 - New `docs/agents/worker-limits.md`; `wiki/pages/airflow-dags.md`: the chat page and Chroma are on the loopback too; `.agents/`: the old teaching instructions and handovers are gone
+
+## [2027-01-01] cleanup | Old course files in `.agents/`
+- Deleted the tutor skills, the finished TODO and the old architecture page (they describe the first chat app); `.agents/PROJECT_CRITERIA.md` stays, it holds the grading criteria of the course
+
+## [2027-01-01] ingest | First paid run and first real download through Airflow
+- `wiki/pages/change-alerts.md`: 24 Boeing summaries for $0.0418 and what is wrong with them; `wiki/pages/airflow-dags.md`: the real run with times and the same scores as on the host; `wiki/pages/filing-download.md`: `file_hash` differs at every download
