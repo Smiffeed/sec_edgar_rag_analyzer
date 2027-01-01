@@ -100,3 +100,6 @@
 
 ## [2027-01-01] ingest | Limits for workers, loopback for every port
 - New `docs/agents/worker-limits.md`; `wiki/pages/airflow-dags.md`: the chat page and Chroma are on the loopback too; `.agents/`: the old teaching instructions and handovers are gone
+
+## [2027-01-01] cleanup | Old course files in `.agents/`
+- Deleted the tutor skills, the finished TODO and the old architecture page (they describe the first chat app); `.agents/PROJECT_CRITERIA.md` stays, it holds the grading criteria of the course
