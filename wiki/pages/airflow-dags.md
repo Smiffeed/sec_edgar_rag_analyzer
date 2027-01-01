@@ -70,3 +70,18 @@ A paid `annotate` (`ANNOTATE_PAY=true`) against a fake LLM inside the Compose ne
 - **Failed Filings after the first build**: with `align` running (one Section Change deleted so that it has to be aligned), 40 of 176 Filings were marked `extraction_failed`. `check_failed_filings` failed (`FAIL 24 failed_filing_share`), `annotate` and the last build did not run, and the fake LLM got no call.
 - A trigger with `cik` and `start_year` written `12927.0` and `2022.0` ran as `--cik 12927 --start-year 2022`; `end_year` 2022 with `start_year` 2024 failed `download` at once with a clear line.
 
+## First real download through Airflow (2027-01-01)
+
+Boeing from fiscal year 2025, the published image, a Compose project and database of its own, paying off, real SEC requests. One trigger, no hand: 5 min 37 s in all.
+
+| Task | Time |
+|---|---|
+| `download`: 11 Filings found, 11 stored, 0 failed | 11 s |
+| `extract` | 21 s |
+| `dbt_build_pairs`, `score` (30 Section Changes) | 8 s |
+| `align` (10 Section Changes, CPU) | 4 min 42 s |
+| `check_failed_filings`, `annotate` (free: 10 calls, $0.0158), `dbt_build_marts` | 11 s |
+
+Same result as the run on the host: for the 8 Filings in both databases all 112 Section texts are equal, and all 18 Change Scores, changed-word counts and gate decisions. So CPU alignment in the container and alignment on the host gave the same changed words here. No contact email in any task log.
+
+For a trial beside the real project: copy `airflow/` to a folder of its own, point `AIRFLOW_PROJ_DIR` and `ENV_FILE_PATH` at it, set other `SEC_DB_PORT` and `AIRFLOW_PORT`, and pass `-p <name>` and `--env-file`. The old DAG shows an import error when `chroma` does not run; the two new DAGs do not care. To fill the model volume from the host's Hugging Face cache, mount the whole `hub` folder and copy with `cp -rL`: the model folder links to files outside itself.

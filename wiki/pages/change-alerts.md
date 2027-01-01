@@ -38,3 +38,15 @@ Dump of `raw` restored into a private database, `dbt build`, `score` and `align`
 - **Ten prompts read** (first run, with the 4,000 cap: Boeing FY2024 10-K/1A, Exxon Q2 2024 I/2, Nike FY2022 10-K/7, Pfizer FY2024 10-K/1A, Boeing Q3 2023 I/2; uncut then and now: Boeing Q1 2025 II/1A, Exxon Q1 2025 II/1, Snap-on Q2 2001 I/3, Boeing Q2 2023 I/3, Walmart Q3 2022 II/1A).
   - **Uncut prompts are good enough** for a two-sentence summary: Exxon (consent decree, civil penalty, Supreme Court petition, removed DOJ text), Walmart (COVID text removed, "no material change"), Boeing Q2 2023 market risk (interest rate text removed), Boeing Q1 2025 (tariff and non-U.S. sales risk added). Snap-on I/3 is rename noise ("The Corporation" to "Snap-on", a heading): an analyst would see nothing real, and the model would only restate the rename.
   - **The cut ones were not**: Boeing FY2024 1A kept 23 of 146 passages, mostly reworded boilerplate, and one mention of Spirit; Exxon, Nike and Boeing table-heavy Sections kept 7 to 12 passages, mostly number tables. That is what the new cap and ranking fix. Not done: dropping table-like passages (a table is one passage, so the model sees rows run together), and the quality of the summaries is not judged (no paid call).
+
+## First paid run: Boeing, 24 Section Changes (2027-01-01)
+
+`openai/gpt-4o-mini`, limited to one company by a throwaway script around `annotate.run` (the command has no company option). 24 calls, $0.0418 against $0.0470 estimated, no rejection, no prompt cut, 24 rows in `marts.change_alerts`. Summaries read by the coordinator against the passages, a first look and not an evaluation:
+
+- **No invented number**: 63 numbers in the 24 summaries; 59 stand in the passages as written, 3 are millions rounded to billions, 1 is the "3" of "Item 3". An automatic check (the design in [[evaluation-design]]) has to allow rounding and Item numbers.
+- **Renumbering read as news**: FY2024 10-K/3 only moved its reference from Note 21 to Note 22 and dropped one sentence; the summary says "a shift in focus away from legal matters". Wrong, and it sounds important. Short Sections with a high Change Score are the risk.
+- **The main point can be missed**: FY2025 10-K/9A says that Spirit AeroSystems was left out of the assessment of internal control; the summary says only that an assessment is planned.
+- **Categories say little**: 18 of 24 have the maximum of three; Outlook change 20, Business change 16, New risk 15. Filtering by them would hide almost nothing.
+- **Long MD&A summaries are general** ("supply chain disruptions", "inflationary pressures") and much alike from quarter to quarter.
+
+A prompt that asks for the one most important change, and for categories only when the passages show them, is the cheap thing to try before the other 81 are paid for: every prompt change means paying for these 24 again.
